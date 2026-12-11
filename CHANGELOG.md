@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **User presets keep their IR Align setting** (#79). Saved presets carried no schema version, so
+  recalling one reset IR Align to Legacy. Presets now record it, and existing ones written by
+  v0.3.0 or later load as saved. **Sound-changing** for those presets: they now sound as saved,
+  which differs from what recalling them played before.
 - **Impulse responses are bounded and validated before they are used** (#71). A file is rejected
   if it declares more than 30 s of audio, has a sample rate outside 8-384 kHz or contains NaN or
   infinite samples; previously the declared length alone sized the allocation, so a damaged WAV
