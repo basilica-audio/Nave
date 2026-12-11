@@ -1,4 +1,5 @@
 #include "CabConvolutionEngine.h"
+#include "NonFiniteGuard.h"
 #include "IrAlignment.h"
 #include "IrLoudness.h"
 #include "MinPhase.h"
@@ -105,6 +106,7 @@ void CabConvolutionEngine::prepare (const juce::dsp::ProcessSpec& spec)
 
     sampleRate = spec.sampleRate;
     numChannelsPrepared = static_cast<int> (spec.numChannels);
+    preparedBlockSize = static_cast<int> (spec.maximumBlockSize);
 
     // Establish a valid IR before the first process() call. On the very
     // first prepare() (no IR ever loaded/requested yet), that means the
@@ -287,6 +289,11 @@ void CabConvolutionEngine::reset()
     // already holds.
     const std::lock_guard<std::recursive_mutex> lock (messageThreadMutex);
 
+    resetSignalState();
+}
+
+void CabConvolutionEngine::resetSignalState() noexcept
+{
     convolution.reset();
     convolutionB.reset();
     morphEngine.reset();
@@ -492,6 +499,21 @@ const juce::AudioBuffer<float>& CabConvolutionEngine::getRawImpulseResponse (int
 double CabConvolutionEngine::getRawImpulseResponseSampleRate (int slotIndex) const noexcept
 {
     return slotIndex == 0 ? lastIrARawSampleRate : lastIrBRawSampleRate;
+}
+
+bool CabConvolutionEngine::copyRawImpulseResponse (int slotIndex,
+                                                    juce::AudioBuffer<float>& destination,
+                                                    double& destinationSampleRate) const
+{
+    const std::lock_guard<std::recursive_mutex> lock (messageThreadMutex);
+
+    if (! hasUserImpulseResponse (slotIndex))
+        return false;
+
+    destination.makeCopyOf (getRawImpulseResponse (slotIndex));
+    destinationSampleRate = getRawImpulseResponseSampleRate (slotIndex);
+
+    return true;
 }
 
 bool CabConvolutionEngine::hasUserImpulseResponse (int slotIndex) const noexcept
@@ -908,6 +930,48 @@ void CabConvolutionEngine::processCutFilter (CutFilterChain& chain,
 }
 
 void CabConvolutionEngine::process (juce::dsp::AudioBlock<float>& block)
+{
+    // One NaN or infinity would otherwise stay in the filters' and convolvers'
+    // history until the next reset. Finite samples are not touched.
+    for (size_t channel = 0; channel < block.getNumChannels(); ++channel)
+    {
+        auto* data = block.getChannelPointer (channel);
+
+        for (size_t i = 0; i < block.getNumSamples(); ++i)
+            if (! basilica::isFiniteSample (data[i]))
+                data[i] = 0.0f;
+    }
+
+    // Hosts may exceed the block size they announced; the scratch buffers and
+    // the dry/wet mixer are only that large.
+    const auto numSamples = block.getNumSamples();
+    const auto maximum = preparedBlockSize > 0 ? static_cast<size_t> (preparedBlockSize) : numSamples;
+
+    for (size_t offset = 0; offset < numSamples; offset += maximum)
+    {
+        auto chunk = block.getSubBlock (offset, juce::jmin (maximum, numSamples - offset));
+        processChunk (chunk);
+
+        bool finite = true;
+
+        for (size_t channel = 0; channel < chunk.getNumChannels() && finite; ++channel)
+        {
+            const auto* data = chunk.getChannelPointer (channel);
+
+            for (size_t i = 0; i < chunk.getNumSamples() && finite; ++i)
+                finite = basilica::isFiniteSample (data[i]);
+        }
+
+        // A finite input can still overflow; drop the block and start clean.
+        if (! finite)
+        {
+            resetSignalState();
+            chunk.clear();
+        }
+    }
+}
+
+void CabConvolutionEngine::processChunk (juce::dsp::AudioBlock<float>& block)
 {
     const auto numSamples = block.getNumSamples();
 

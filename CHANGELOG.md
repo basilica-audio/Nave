@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   length its header declares and is held to the encoder's own limits (2 channels, 10 s). The
   loudness-normalisation gain is capped at +40 dB. Sound: unchanged for valid IRs; only a
   near-silent IR that needed more than +40 dB of normalisation now plays quieter.
+- **Bad samples and oversized blocks no longer break the plugin** (#72). Non-finite input is
+  replaced by silence, a non-finite output resets the signal path, blocks larger than the host
+  announced are processed in pieces, and bypass in mono-in/stereo-out keeps both channels.
+  Sound: unchanged for finite audio in announced block sizes.
+- **Saving a session while an impulse response loads is safe** (#72). The state is built from a
+  locked copy of the IR and no longer writes the audio into the live parameter tree. Sound:
+  unchanged.
 - **Morph mode follows the IR Blend control** (#68). The engine never told the morph worker the
   Blend position, so Morph always played IR A. **Sound-changing** for any session or preset
   (including *Mic Morph*) that uses Morph with Blend above 0%.

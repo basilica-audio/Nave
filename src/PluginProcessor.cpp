@@ -430,6 +430,21 @@ void NaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     engine.process (block);
 }
 
+void NaveAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    // Zero latency, so bypass is a straight wire. Only mono-in/stereo-out needs
+    // work: JUCE's default would silence the channel that has no input.
+    const auto numInputs = getTotalNumInputChannels();
+
+    for (auto channel = numInputs; channel < getTotalNumOutputChannels(); ++channel)
+    {
+        if (numInputs > 0)
+            buffer.copyFrom (channel, 0, buffer, 0, 0, buffer.getNumSamples());
+        else
+            buffer.clear (channel, 0, buffer.getNumSamples());
+    }
+}
+
 //==============================================================================
 bool NaveAudioProcessor::hasEditor() const
 {
@@ -764,44 +779,44 @@ void NaveAudioProcessor::applyPresetIrReferences (const juce::var& presetObject)
 }
 
 //==============================================================================
-void NaveAudioProcessor::embedImpulseResponsesIntoState()
+void NaveAudioProcessor::embedImpulseResponsesIntoState (juce::ValueTree& state) const
 {
-    const auto embedSlot = [this] (int slotIndex, const char* property)
+    const auto embedSlot = [this, &state] (int slotIndex, const char* property)
     {
-        if (! engine.hasUserImpulseResponse (slotIndex))
-        {
-            // No user IR in this slot: clear any blob left from a previous
-            // save, so loading the session does not resurrect an IR the user
-            // has since cleared.
-            apvts.state.removeProperty (property, nullptr);
-            return;
-        }
+        // A copy taken under the engine's lock: hosts call getStateInformation()
+        // from threads that can run while an IR is being loaded.
+        juce::AudioBuffer<float> raw;
+        double rawSampleRate = 0.0;
+        juce::MemoryBlock blob;
 
         // The RAW buffer is embedded - pre-alignment, pre-min-phase,
         // pre-normalisation. Saving the processed version would bake whatever
         // switches happened to be on at save time into the audio, so toggling
         // min-phase off after a reload would no longer restore the original.
-        auto blob = IrState::encodeImpulseResponse (engine.getRawImpulseResponse (slotIndex),
-                                                     engine.getRawImpulseResponseSampleRate (slotIndex));
+        if (engine.copyRawImpulseResponse (slotIndex, raw, rawSampleRate))
+            blob = IrState::encodeImpulseResponse (raw, rawSampleRate);
 
+        // No user IR, or over the size cap (path-only): drop any blob restored
+        // from an earlier save, so a cleared IR cannot come back.
         if (blob.getSize() > 0)
-            apvts.state.setProperty (property, juce::var (std::move (blob)), nullptr);
+            state.setProperty (property, juce::var (std::move (blob)), nullptr);
         else
-            apvts.state.removeProperty (property, nullptr);  // over the size cap: path-only
+            state.removeProperty (property, nullptr);
     };
 
     embedSlot (0, ParamIDs::irAudioAProperty);
     embedSlot (1, ParamIDs::irAudioBProperty);
 
-    IrState::stampSchemaVersion (apvts.state);
+    IrState::stampSchemaVersion (state);
 }
 
 void NaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    // Embedding mutates apvts.state, so it must happen before the snapshot.
-    embedImpulseResponsesIntoState();
+    // The audio goes into the snapshot, never into the live tree, which other
+    // threads read.
+    auto state = apvts.copyState();
+    embedImpulseResponsesIntoState (state);
 
-    const auto state = apvts.copyState();
     const std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
