@@ -225,13 +225,22 @@ TEST_CASE ("Saved state stamps the current schema version and embeds both slots"
 
     juce::MemoryBlock savedState;
 
+    // The state as written to the host.
+    const auto saved = [&savedState]
+    {
+        const auto xml = juce::AudioProcessor::getXmlFromBinary (savedState.getData(),
+                                                                  static_cast<int> (savedState.getSize()));
+        REQUIRE (xml != nullptr);
+        return juce::ValueTree::fromXml (*xml);
+    };
+
     SECTION ("with no user IR, no audio blob is written")
     {
         processor.getStateInformation (savedState);
 
-        CHECK (IrState::readSchemaVersion (processor.apvts.state) == IrState::currentSchemaVersion);
-        CHECK_FALSE (processor.apvts.state.hasProperty (ParamIDs::irAudioAProperty));
-        CHECK_FALSE (processor.apvts.state.hasProperty (ParamIDs::irAudioBProperty));
+        CHECK (IrState::readSchemaVersion (saved()) == IrState::currentSchemaVersion);
+        CHECK_FALSE (saved().hasProperty (ParamIDs::irAudioAProperty));
+        CHECK_FALSE (saved().hasProperty (ParamIDs::irAudioBProperty));
     }
 
     SECTION ("loading then clearing an IR removes its blob again")
@@ -239,14 +248,14 @@ TEST_CASE ("Saved state stamps the current schema version and embeds both slots"
         REQUIRE (processor.loadImpulseResponseFromFile (irFile));
 
         processor.getStateInformation (savedState);
-        REQUIRE (processor.apvts.state.hasProperty (ParamIDs::irAudioAProperty));
+        REQUIRE (saved().hasProperty (ParamIDs::irAudioAProperty));
 
         // Clearing must not leave the old audio behind, or reloading the
         // session would resurrect an IR the user deliberately removed.
         processor.loadDefaultImpulseResponse();
         processor.getStateInformation (savedState);
 
-        CHECK_FALSE (processor.apvts.state.hasProperty (ParamIDs::irAudioAProperty));
+        CHECK_FALSE (saved().hasProperty (ParamIDs::irAudioAProperty));
     }
 
     irFile.deleteFile();

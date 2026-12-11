@@ -42,6 +42,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==============================================================================
     juce::AudioProcessorEditor* createEditor() override;
@@ -235,7 +236,7 @@ private:
 
     // Writes the current raw IR buffers into apvts.state as embedded audio
     // blobs, and stamps the schema version. Called from getStateInformation().
-    void embedImpulseResponsesIntoState();
+    void embedImpulseResponsesIntoState (juce::ValueTree& state) const;
 
     // Restores both slots on load, in the documented precedence order:
     // embedded audio first (authoritative), then the stored path, then the

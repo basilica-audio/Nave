@@ -379,7 +379,22 @@ public:
 
     MorphEngine& getMorphEngineForTesting() noexcept { return morphEngine; }
 
+    // Copies a slot's raw user IR under the message-thread lock, for callers
+    // such as getStateInformation() that may run while another thread loads one.
+    // Returns false if the slot holds no user IR.
+    bool copyRawImpulseResponse (int slotIndex,
+                                 juce::AudioBuffer<float>& destination,
+                                 double& destinationSampleRate) const;
+
 private:
+    // One pass of the signal chain over at most the prepared block size.
+    void processChunk (juce::dsp::AudioBlock<float>& block);
+
+    // Clears every piece of signal history. No locks, no allocation.
+    void resetSignalState() noexcept;
+
+    int preparedBlockSize = 0;
+
     using Duplicator = juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>,
                                                        juce::dsp::IIR::Coefficients<float>>;
 
