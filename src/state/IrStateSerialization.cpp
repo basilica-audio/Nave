@@ -1,5 +1,6 @@
 #include "IrStateSerialization.h"
 
+#include "../ir/IrFileLoader.h"
 #include "../params/ParameterIds.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -16,10 +17,15 @@ namespace
                                 + static_cast<int> (sizeof (juce::int32))  // numChannels
                                 + static_cast<int> (sizeof (juce::int32)); // numSamples
 
-    // Sanity bounds, so a corrupt header can never make the decoder try to
-    // allocate an absurd buffer before it notices the data is short.
-    constexpr int maximumChannels = 8;
-    constexpr int maximumSamples = 32 * 1024 * 1024;
+    // The encoder's and the decoder's one definition of a blob this plugin can
+    // have written. It bounds the decoder's allocation to about 30 MB.
+    bool isEmbeddable (int numChannels, int numSamples, double sampleRate) noexcept
+    {
+        return numChannels > 0 && numChannels <= IrLimits::maximumChannels
+                && numSamples > 0
+                && IrLimits::isSupportedSampleRate (sampleRate)
+                && static_cast<double> (numSamples) / sampleRate <= IrState::maximumEmbeddedSeconds;
+    }
 }
 
 namespace IrState
@@ -29,15 +35,9 @@ namespace IrState
         const auto numChannels = buffer.getNumChannels();
         const auto numSamples = buffer.getNumSamples();
 
-        if (numChannels <= 0 || numSamples <= 0 || sampleRate <= 0.0)
-            return {};
-
-        // Past the cap the slot stays path-only, exactly as v0.2 behaved, so a
-        // pathologically long IR cannot bloat the host's session file.
-        if (static_cast<double> (numSamples) / sampleRate > maximumEmbeddedSeconds)
-            return {};
-
-        if (numChannels > maximumChannels || numSamples > maximumSamples)
+        // Past the length cap the slot stays path-only, exactly as v0.2 behaved,
+        // so a pathologically long IR cannot bloat the host's session file.
+        if (! isEmbeddable (numChannels, numSamples, sampleRate))
             return {};
 
         juce::MemoryBlock compressed;
@@ -74,47 +74,39 @@ namespace IrState
         if (data.getSize() == 0)
             return false;
 
-        // Decompressed whole before anything is parsed, so the payload's length
-        // can be validated against the header BEFORE any samples are read. The
-        // alternative - reading straight from the gzip stream - would happily
-        // return zeros past the end of a truncated blob and present half an IR
-        // as though it were complete.
-        juce::MemoryBlock plain;
+        juce::MemoryInputStream compressedStream (data, false);
+        juce::GZIPDecompressorInputStream gzip (compressedStream);
 
-        {
-            juce::MemoryInputStream compressedStream (data, false);
-            juce::GZIPDecompressorInputStream gzip (compressedStream);
+        // The header is read and validated on its own, and the payload is then
+        // read only up to the length it declares. The data is untrusted (host
+        // state): decompressing it whole would let a few KB expand to GBs.
+        char header[headerSize] = {};
 
-            gzip.readIntoMemoryBlock (plain);
-        }
-
-        if (plain.getSize() < static_cast<size_t> (headerSize))
+        if (gzip.read (header, headerSize) != headerSize
+            || std::memcmp (header, magic, magicSize) != 0)
             return false;
 
-        juce::MemoryInputStream stream (plain, false);
+        juce::MemoryInputStream headerStream (header + magicSize, headerSize - magicSize, false);
 
-        char readMagic[magicSize] = {};
+        const auto sampleRate = headerStream.readDouble();
+        const auto numChannels = headerStream.readInt();
+        const auto numSamples = headerStream.readInt();
 
-        if (stream.read (readMagic, magicSize) != magicSize
-            || std::memcmp (readMagic, magic, magicSize) != 0)
+        if (! isEmbeddable (numChannels, numSamples, sampleRate))
             return false;
 
-        const auto sampleRate = stream.readDouble();
-        const auto numChannels = stream.readInt();
-        const auto numSamples = stream.readInt();
+        const auto payloadBytes = static_cast<size_t> (numChannels)
+                                   * static_cast<size_t> (numSamples)
+                                   * sizeof (float);
 
-        if (! (sampleRate > 0.0)
-            || numChannels <= 0 || numChannels > maximumChannels
-            || numSamples <= 0 || numSamples > maximumSamples)
+        juce::MemoryBlock payload;
+        gzip.readIntoMemoryBlock (payload, static_cast<juce::pointer_sized_int> (payloadBytes));
+
+        // A short payload is a truncated blob, never half an IR.
+        if (payload.getSize() != payloadBytes)
             return false;
 
-        const auto expectedBytes = static_cast<size_t> (headerSize)
-                                    + static_cast<size_t> (numChannels)
-                                          * static_cast<size_t> (numSamples)
-                                          * sizeof (float);
-
-        if (plain.getSize() < expectedBytes)
-            return false;
+        juce::MemoryInputStream stream (payload, false);
 
         juce::AudioBuffer<float> buffer (numChannels, numSamples);
 
@@ -125,6 +117,9 @@ namespace IrState
             for (int i = 0; i < numSamples; ++i)
                 destination[i] = stream.readFloat();
         }
+
+        if (! IrLimits::allSamplesAreFinite (buffer))
+            return false;
 
         destinationBuffer = std::move (buffer);
         destinationSampleRate = sampleRate;

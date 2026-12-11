@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Impulse responses are bounded and validated before they are used** (#71). A file is rejected
+  if it declares more than 30 s of audio, has a sample rate outside 8-384 kHz or contains NaN or
+  infinite samples; previously the declared length alone sized the allocation, so a damaged WAV
+  header could allocate gigabytes. The IR embedded in a session or preset is read only up to the
+  length its header declares and is held to the encoder's own limits (2 channels, 10 s). The
+  loudness-normalisation gain is capped at +40 dB. Sound: unchanged for valid IRs; only a
+  near-silent IR that needed more than +40 dB of normalisation now plays quieter.
+
 ### Security
 
 - **JUCE bumped from 8.0.14 to 8.0.18-security.** The four upstream releases since 8.0.14 are

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "ir/IrFileLoader.h"
 #include "PluginEditor.h"
 #include "ir/IrLibrary.h"
 #include "params/ParameterIds.h"
@@ -443,33 +444,14 @@ juce::AudioProcessorEditor* NaveAudioProcessor::createEditor()
 //==============================================================================
 bool NaveAudioProcessor::loadImpulseResponseFromFile (const juce::File& irFile)
 {
-    if (! irFile.existsAsFile())
+    juce::AudioBuffer<float> irBuffer;
+    double irSampleRate = 0.0;
+
+    // Validates and bounds the file; see src/ir/IrFileLoader.h.
+    if (! IrFileLoader::read (irFile, irBuffer, irSampleRate))
         return false;
 
-    // AudioFormatManager is local and short-lived: registering formats is
-    // cheap, and the whole file read below completes before it goes out of
-    // scope, so the reader never outlives the manager it came from. This
-    // method is documented as message-thread/off-audio-thread only, so the
-    // blocking file I/O here is safe.
-    juce::AudioFormatManager formatManager;
-    formatManager.registerBasicFormats();
-
-    const std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (irFile));
-
-    if (reader == nullptr)
-        return false;
-
-    const auto numChannels = juce::jlimit (1, 2, static_cast<int> (reader->numChannels));
-    const auto numSamples = static_cast<int> (juce::jmin<juce::int64> (reader->lengthInSamples,
-                                                                        static_cast<juce::int64> (std::numeric_limits<int>::max())));
-
-    if (numSamples <= 0)
-        return false;
-
-    juce::AudioBuffer<float> irBuffer (numChannels, numSamples);
-    reader->read (&irBuffer, 0, numSamples, 0, true, true);
-
-    engine.setImpulseResponse (std::move (irBuffer), reader->sampleRate);
+    engine.setImpulseResponse (std::move (irBuffer), irSampleRate);
 
     // Persisted directly on the live APVTS state (rather than as an APVTS
     // float parameter - a file path has no meaningful numeric
@@ -494,28 +476,14 @@ juce::String NaveAudioProcessor::getCurrentIrFilePath() const
 
 bool NaveAudioProcessor::loadImpulseResponseFromFileB (const juce::File& irFile)
 {
-    if (! irFile.existsAsFile())
+    juce::AudioBuffer<float> irBuffer;
+    double irSampleRate = 0.0;
+
+    // Validates and bounds the file; see src/ir/IrFileLoader.h.
+    if (! IrFileLoader::read (irFile, irBuffer, irSampleRate))
         return false;
 
-    juce::AudioFormatManager formatManager;
-    formatManager.registerBasicFormats();
-
-    const std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (irFile));
-
-    if (reader == nullptr)
-        return false;
-
-    const auto numChannels = juce::jlimit (1, 2, static_cast<int> (reader->numChannels));
-    const auto numSamples = static_cast<int> (juce::jmin<juce::int64> (reader->lengthInSamples,
-                                                                        static_cast<juce::int64> (std::numeric_limits<int>::max())));
-
-    if (numSamples <= 0)
-        return false;
-
-    juce::AudioBuffer<float> irBuffer (numChannels, numSamples);
-    reader->read (&irBuffer, 0, numSamples, 0, true, true);
-
-    engine.setImpulseResponseB (std::move (irBuffer), reader->sampleRate);
+    engine.setImpulseResponseB (std::move (irBuffer), irSampleRate);
 
     apvts.state.setProperty (ParamIDs::irFilePathBProperty, irFile.getFullPathName(), nullptr);
 

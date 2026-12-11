@@ -61,6 +61,11 @@ namespace IrLoudness
     // can be computed by the same code path.
     double computeEnergy (const juce::AudioBuffer<float>& buffer) noexcept;
 
+    // Upper bound (+40 dB) on either normalisation gain. A near-silent or
+    // DC-only IR has almost no K-weighted energy and would otherwise be boosted
+    // without limit.
+    inline constexpr double maximumGain = 100.0;
+
     // The gain that scales `buffer` to referenceAmplitude on a K-weighted
     // energy basis. Returns 1.0 for a silent or empty buffer (nothing
     // meaningful to normalise, and any other answer would be a division by
