@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   length its header declares and is held to the encoder's own limits (2 channels, 10 s). The
   loudness-normalisation gain is capped at +40 dB. Sound: unchanged for valid IRs; only a
   near-silent IR that needed more than +40 dB of normalisation now plays quieter.
+- **Morph mode follows the IR Blend control** (#68). The engine never told the morph worker the
+  Blend position, so Morph always played IR A. **Sound-changing** for any session or preset
+  (including *Mic Morph*) that uses Morph with Blend above 0%.
+- **Morph mode resamples impulse responses to the host sample rate** and level-matches them the
+  way Crossfade does (#69). Before, an IR whose rate differed from the host's played at the wrong
+  pitch, and with IR Gain Match on Energy it also skipped the normalisation. **Sound-changing** for
+  Morph sessions with a user IR.
+- **IR B Trim and IR B Delay work in Morph mode** (#77). Both are weighted by IR Blend: the trim
+  contributes its dB value times Blend, the delay shifts the interpolated arrival time. IR B
+  Polarity stays Crossfade-only. **Sound-changing** for Morph sessions with either control off zero.
+- **No stale audio after switching Blend Mode** (#72). The convolver being left is flushed or reset
+  instead of replaying its old tail on the way back. Sound: unchanged apart from that burst.
+- **Re-preparing no longer races the morph worker thread** (#70). Sound: unchanged.
 
 ### Security
 
