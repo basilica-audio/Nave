@@ -56,9 +56,10 @@ public:
     MorphEngine();
     ~MorphEngine();
 
-    // Allocates analysis/resynthesis scratch and starts the worker thread.
-    // Not real-time safe. Safe to call repeatedly (re-prepare on sample-rate
-    // change); the worker is reused.
+    // Allocates analysis/resynthesis scratch, re-analyses the loaded slots at
+    // the new sample rate and starts the worker thread. Not real-time safe.
+    // Safe to call repeatedly; it excludes the running worker while it
+    // reallocates what the worker reads and writes.
     void prepare (const juce::dsp::ProcessSpec& spec);
 
     // Stops the worker thread and releases its resources. Called from the
@@ -66,14 +67,35 @@ public:
     void releaseResources();
 
     // Sets the impulse response for a slot and re-runs its offline analysis
-    // (log-magnitude spectrum + bulk delay). MUST be called off the audio
-    // thread. Triggers a resynthesis at the current blend value.
-    void setImpulseResponse (int slotIndex, const juce::AudioBuffer<float>& buffer);
+    // (resampling to the prepared rate and bulk delay). MUST be called off the
+    // audio thread. Triggers a resynthesis at the current blend value.
+    //
+    // `bufferSampleRate` is the rate `buffer` was captured at. It is resampled
+    // to the prepared rate and level-matched the way juce::dsp::Convolution
+    // does it, so Morph and Crossfade play the same cabinet at the same level:
+    // normalised to unit-independent energy if `normaliseEnergy` is set,
+    // otherwise scaled by the rate ratio. Zero means rate-independent (the
+    // built-in delta) and leaves the buffer untouched.
+    void setImpulseResponse (int slotIndex,
+                             const juce::AudioBuffer<float>& buffer,
+                             double bufferSampleRate = 0.0,
+                             bool normaliseEnergy = false);
 
     // The current blend position, 0 = slot A, 1 = slot B. Safe to call from
     // the audio thread every block: it only stores an atomic and (when the
     // value has moved far enough to matter) signals the worker.
     void setBlend (float newBlend01) noexcept;
+
+    // Slot B's level and timing offset (the IR B Trim and IR B Delay controls).
+    // Both are weighted by the blend position and applied after the convolver,
+    // so moving them costs no resynthesis: a scalar gain on B adds a constant
+    // to its log magnitude, which interpolates to gain^blend. A negative delay
+    // delays slot A instead, as on the Crossfade path. Audio thread only.
+    void setSlotBOffsets (float gain, float delaySamples) noexcept
+    {
+        slotBGain = gain;
+        slotBDelaySamples = delaySamples;
+    }
 
     // The interpolated bulk delay for the current blend, in samples at the
     // prepared sample rate. The engine applies this itself inside process();
@@ -109,6 +131,8 @@ public:
 private:
     // Everything one slot contributes to the interpolation.
     //
+    // `source` is retained so a re-prepare at another rate can resample again.
+    //
     // The mono-summed, length-capped impulse is stored rather than a
     // precomputed log-magnitude spectrum, because the two slots' spectra can
     // only be interpolated bin by bin if they were transformed at the SAME FFT
@@ -121,6 +145,10 @@ private:
     // The bulk delay is order-independent and so is computed once, at load.
     struct SlotAnalysis
     {
+        juce::AudioBuffer<float> source;
+        double sourceSampleRate = 0.0;
+        bool normaliseEnergy = false;
+
         std::vector<float> preparedImpulse;
         float bulkDelaySamples = 0.0f;
         bool valid = false;
@@ -128,17 +156,26 @@ private:
 
     void workerLoop();
     void resynthesise (float blend);
-    void notifyWorker();
+    void notifyWorker();       // blocking: off the audio thread only
+    void tryNotifyWorker();    // never blocks: safe on the audio thread
+    void analyse (SlotAnalysis& slot) const;
 
     MorphConvolver convolver;
     FractionalDelay delayLine;
 
     double sampleRate = 44100.0;
 
+    float slotBGain = 1.0f;
+    float slotBDelaySamples = 0.0f;
+    juce::SmoothedValue<float> blendedSlotBGain { 1.0f };
+
+    float targetSlotBGain() const noexcept;
+
     SlotAnalysis slots[2];
 
-    // Guards slots[] against concurrent read (worker) and write
-    // (message-thread IR load). Never taken on the audio thread.
+    // Held by the worker for a whole resynthesis (analysis, scratch and
+    // publication) and by prepare()/setImpulseResponse() while they change any
+    // of that. Never taken on the audio thread.
     std::mutex analysisMutex;
 
     std::atomic<float> requestedBlend { 0.0f };
@@ -160,7 +197,7 @@ private:
     // The blend value the last resynthesis was computed at, used to throttle:
     // a move smaller than this threshold cannot produce an audibly different
     // IR, so it is not worth a resynthesis.
-    float lastResynthesisedBlend = -1.0f;
+    std::atomic<float> lastResynthesisedBlend { -1.0f };
     static constexpr float blendResynthesisThreshold = 0.002f;
 
     // Worker-side scratch, sized to the worst case in prepare() so the worker

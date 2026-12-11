@@ -155,7 +155,7 @@ Two things to know:
 
 ### IR B Trim, Polarity and Delay
 
-Three controls that act on the IR B branch only, for dialling in a dual-mic blend the way an engineer would at the console:
+Three controls that act on the IR B branch only, for dialling in a dual-mic blend the way an engineer would at the console. In Morph mode there is no separate branch: Trim and Delay are weighted by IR Blend (at 50% a +12 dB trim raises the result by 6 dB, and a 2 ms delay shifts it by 1 ms), and Polarity has no effect.
 
 - **IR B Trim** (-24 to +24 dB) balances slot B against slot A without touching the overall output.
 - **IR B Polarity** flips slot B. Nave's Precise alignment already corrects an inverted capture automatically, so this is the manual override for when the "wrong" polarity is the sound you want.

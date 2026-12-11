@@ -136,6 +136,7 @@ void CabConvolutionEngine::prepare (const juce::dsp::ProcessSpec& spec)
     distanceLowShelfFilter.prepare (spec);
     distanceHighShelfFilter.prepare (spec);
 
+    morphEngine.setBlend (lastBlendProportion);
     morphEngine.prepare (spec);
 
     // Delay-line capacities. The two branch delays only ever need the IR B
@@ -251,25 +252,20 @@ void CabConvolutionEngine::prepare (const juce::dsp::ProcessSpec& spec)
     // Depends on latencySamples and scratchBuffer's size, both established
     // above. irBBranchActivePreviously is deliberately left at the false
     // reset() set: nothing needs flushing straight after a prepare().
-    updateIrBFlushLength();
+    updateFlushLengths();
 }
 
-void CabConvolutionEngine::updateIrBFlushLength()
+void CabConvolutionEngine::updateFlushLengths()
 {
-    // convolutionB is an FIR of irBLengthSeconds' duration once resampled to
-    // the current rate, so pushing that many zero samples through it is
-    // exactly what makes its subsequent output independent of everything
-    // fed before. The margin covers the convolver's own reported latency
-    // plus one maximum-size block, so the countdown can never run out one
-    // partial block ahead of the tail it is chasing; the default delta IR
-    // (irBLengthSeconds == 0) is covered by the margin alone.
-    const auto irSamples = irBLengthSeconds > 0.0
-                                ? static_cast<int> (std::ceil (irBLengthSeconds * sampleRate))
-                                : 0;
-
     const auto margin = latencySamples + juce::jmax (1, scratchBuffer.getNumSamples());
 
-    irBFlushLengthSamples.store (irSamples + margin, std::memory_order_relaxed);
+    const auto flushLength = [this, margin] (double irSeconds)
+    {
+        return margin + (irSeconds > 0.0 ? static_cast<int> (std::ceil (irSeconds * sampleRate)) : 0);
+    };
+
+    irAFlushLengthSamples.store (flushLength (irALengthSeconds), std::memory_order_relaxed);
+    irBFlushLengthSamples.store (flushLength (irBLengthSeconds), std::memory_order_relaxed);
 }
 
 void CabConvolutionEngine::reset()
@@ -312,6 +308,10 @@ void CabConvolutionEngine::reset()
     // reachable from process(); see the header's threading contract.
     irBFlushSamplesRemaining = 0;
     irBBranchActivePreviously = false;
+
+    irAFlushSamplesRemaining = 0;
+    stockPathActivePreviously = false;
+    morphPathActivePreviously = false;
 }
 
 void CabConvolutionEngine::setLoCutHz (float newFrequencyHz)
@@ -633,7 +633,9 @@ void CabConvolutionEngine::applySlotA()
                             ? static_cast<double> (processed.getNumSamples()) / lastIrARawSampleRate
                             : 0.0;
 
-    morphEngine.setImpulseResponse (0, processed);
+    updateFlushLengths();
+
+    morphEngine.setImpulseResponse (0, processed, lastIrARawSampleRate, gainMode == GainMode::Energy);
 
     loadIntoConvolver (stagedIrLoadA, std::move (processed), lastIrARawSampleRate);
 
@@ -665,9 +667,9 @@ void CabConvolutionEngine::applySlotB()
                             ? static_cast<double> (aligned.getNumSamples()) / lastIrBRawSampleRate
                             : 0.0;
 
-    updateIrBFlushLength();
+    updateFlushLengths();
 
-    morphEngine.setImpulseResponse (1, aligned);
+    morphEngine.setImpulseResponse (1, aligned, lastIrBRawSampleRate, gainMode == GainMode::Energy);
 
     loadIntoConvolver (stagedIrLoadB, std::move (aligned), lastIrBRawSampleRate);
 
@@ -709,6 +711,7 @@ void CabConvolutionEngine::loadDefaultImpulseResponse()
     lastIrAOnsetSample = 0;
     lastIrASampleRate = sampleRate;
     irALengthSeconds = 0.0;
+    updateFlushLengths();
 
     alignmentReferenceBuffer.setSize (0, 0);
 
@@ -762,7 +765,7 @@ void CabConvolutionEngine::loadDefaultImpulseResponseB()
 
     hasUserIrB = false;
     irBLengthSeconds = 0.0;
-    updateIrBFlushLength();
+    updateFlushLengths();
 
     stageIrLoad (stagedIrLoadB,
                   makeDeltaImpulseResponse(),
@@ -966,6 +969,15 @@ void CabConvolutionEngine::process (juce::dsp::AudioBlock<float>& block)
     const auto morphMixCurrent = morphMixSmoothed.getCurrentValue();
     const auto morphMixTarget = morphMixSmoothed.getTargetValue();
 
+    // The morph worker only learns the Blend position from here (issue #68).
+    // Safe on the audio thread: an atomic store and a try_lock.
+    if (morphMixCurrent > 0.0f || morphMixTarget > 0.0f)
+    {
+        morphEngine.setBlend (blendSmoothed.getTargetValue());
+        morphEngine.setSlotBOffsets (irBTrimGainSmoothed.getTargetValue(),
+                                     lastIrBDelayMs * 0.001f * static_cast<float> (sampleRate));
+    }
+
     const bool morphPathActive = (morphMixCurrent > 0.0f || morphMixTarget > 0.0f)
                                   && morphEngine.isReady() && scratchLargeEnough;
     const bool stockPathActive = ! morphPathActive
@@ -1019,6 +1031,15 @@ void CabConvolutionEngine::process (juce::dsp::AudioBlock<float>& block)
     distanceEngagedPreviously = ! distanceBypassed;
     irBBranchActivePreviously = irBBranchActive;
 
+    if (morphPathActive && ! morphPathActivePreviously)
+        morphEngine.reset();
+
+    if (! stockPathActive && stockPathActivePreviously)
+        irAFlushSamplesRemaining = irAFlushLengthSamples.load (std::memory_order_relaxed);
+
+    morphPathActivePreviously = morphPathActive;
+    stockPathActivePreviously = stockPathActive;
+
     dryWetMixer.setWetMixProportion (wetMix);
 
     // Capture the pre-processing signal as "dry" before convolution or
@@ -1046,6 +1067,20 @@ void CabConvolutionEngine::process (juce::dsp::AudioBlock<float>& block)
         convolutionB.process (flushContext);
 
         irBFlushSamplesRemaining = juce::jmax (0, irBFlushSamplesRemaining - numSamplesInt);
+    }
+
+    if (! stockPathActive && irAFlushSamplesRemaining > 0 && scratchLargeEnough)
+    {
+        juce::dsp::AudioBlock<float> flushBlock (scratchBuffer);
+        auto flushSub = flushBlock.getSubBlock (0, numSamples);
+        flushSub.clear();
+        juce::dsp::ProcessContextReplacing<float> flushContext (flushSub);
+        convolution.process (flushContext);
+
+        if (irABranchDelay.getCurrentDelaySamples() > 0.0f)
+            irABranchDelay.process (flushSub);
+
+        irAFlushSamplesRemaining = juce::jmax (0, irAFlushSamplesRemaining - numSamplesInt);
     }
 
     const bool needMorphScratch = morphPathActive && stockPathActive;

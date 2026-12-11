@@ -377,6 +377,8 @@ public:
     double getRawImpulseResponseSampleRate (int slotIndex) const noexcept;
     bool hasUserImpulseResponse (int slotIndex) const noexcept;
 
+    MorphEngine& getMorphEngineForTesting() noexcept { return morphEngine; }
+
 private:
     using Duplicator = juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>,
                                                        juce::dsp::IIR::Coefficients<float>>;
@@ -562,7 +564,7 @@ private:
     // Recomputes irBFlushLengthSamples from the currently loaded IR B and
     // sample rate. Message-thread only (it is called from prepare() and from
     // every slot-B load path); process() only ever reads the result.
-    void updateIrBFlushLength();
+    void updateFlushLengths();
 
     // Audio-thread helpers.
     void applyStagedIrLoads() noexcept;
@@ -697,11 +699,19 @@ private:
     // length ago, so there is no discontinuity to click on.
     bool irBBranchActivePreviously = false;
 
+    // The same silent flush for IR A's convolver, which is not run while the
+    // Morph path is solo and would otherwise replay its frozen tail on the way
+    // back (NAVE-08). The morph convolver is instead reset when it re-engages.
+    bool stockPathActivePreviously = false;
+    bool morphPathActivePreviously = false;
+    int irAFlushSamplesRemaining = 0;
+    std::atomic<int> irAFlushLengthSamples { 0 };
+
     // Audio-thread-only countdown, in samples.
     int irBFlushSamplesRemaining = 0;
 
     // How long a flush must run, recomputed off the audio thread by
-    // updateIrBFlushLength() whenever slot B or the sample rate changes, and
+    // updateFlushLengths() whenever slot B or the sample rate changes, and
     // read (never written) by process(). Atomic because those are different
     // threads; relaxed ordering is enough, since a stale-by-one-load value
     // only ever means flushing against the previous IR's length, and a newly
