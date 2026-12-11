@@ -42,6 +42,8 @@ Nave has **two independent IR slots**, A and B:
 - **IR A** — the primary/original slot. Use the **Load IR...** button to pick a `.wav`/`.aiff` cabinet IR file; **Default** clears it back to the built-in transparent delta IR.
 - **IR B** — a secondary slot, loaded and cleared the same way via **Load IR B...** / **Default**. On its own it does nothing (see [IR Blend](#ir-blend) below) — it only matters once you dial in some Blend.
 
+A file is accepted if it holds at most 30 seconds of audio at a sample rate between 8 and 384 kHz and contains no NaN or infinite samples; only its first two channels are used. A rejected file leaves the slot as it was.
+
 ### The bundled library
 
 Nave ships **nine impulse responses** inside the plugin itself. Open the IR

@@ -126,7 +126,7 @@ namespace IrLoudness
         if (! (energy > 0.0))
             return 1.0f;
 
-        return static_cast<float> (referenceAmplitude / std::sqrt (energy));
+        return static_cast<float> (juce::jmin (maximumGain, referenceAmplitude / std::sqrt (energy)));
     }
 
     float computeEnergyGain (const juce::AudioBuffer<float>& buffer) noexcept
@@ -136,7 +136,7 @@ namespace IrLoudness
         if (! (energy > 0.0))
             return 1.0f;
 
-        return static_cast<float> (referenceAmplitude / std::sqrt (energy));
+        return static_cast<float> (juce::jmin (maximumGain, referenceAmplitude / std::sqrt (energy)));
     }
 
     juce::AudioBuffer<float> applyLoudnessNormalisation (const juce::AudioBuffer<float>& buffer,
