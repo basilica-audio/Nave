@@ -30,7 +30,9 @@ jobs:
         os: [macos-latest, windows-latest]
         include:
           - os: macos-latest
-            # 35 -> 40 with the x86_64 format-validation step (issue #52),
+            # 40 -> 50 with the shared validate-macos action, which runs the
+            # arm64 and x86_64 validation passes itself (20-minute step bound).
+            # Earlier: 35 -> 40 with the x86_64 format-validation step (issue #52),
             # now running on every event (issue #64/#125). It carries its own
             # 15-minute step timeout; 40 keeps the job's bound meaningful
             # rather than letting the step's bound become the real one. The
@@ -38,7 +40,7 @@ jobs:
             # in Crypta (the same engine family and plugin surface -
             # basilica-audio/Crypta PR #110, PR #124) against a job that was
             # otherwise well inside 35.
-            timeout: 40
+            timeout: 50
           - os: windows-latest
             timeout: 35
 
@@ -118,6 +120,12 @@ jobs:
         if: runner.os == 'macOS'
         run: ctest --test-dir build --output-on-failure
 
+      - name: Test (macOS, x86_64 slice)
+        if: runner.os == 'macOS'
+        uses: basilica-audio/.github/test-macos-x86_64@816a7c155e99d266f5a9b8cecd002b4328f30ada # v1
+        with:
+          tests-binary: build/Tests
+
       - name: Test (Windows)
         if: runner.os == 'Windows'
         run: ctest --test-dir build --output-on-failure -C Release
@@ -171,18 +179,25 @@ jobs:
             echo "Found AU component at: $COMPONENT_PATH"
           fi
 
-      - name: Download pluginval (macOS)
+      - name: Validate plug-ins (macOS, arm64 and x86_64)
+        # pluginval strictness 10 and auval -strict on the arm64 slice and on
+        # x86_64-thinned copies of the VST3 and AU, with a slice assertion first.
+        # Shared action; logs land in pluginval-logs/.
         if: runner.os == 'macOS'
-        shell: bash
-        env:
-          PLUGINVAL_VERSION: v1.0.4
-          PLUGINVAL_MACOS_SHA256: 3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f
-        run: |
-          set -euo pipefail
-          curl -sL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_macOS.zip"
-          echo "${PLUGINVAL_MACOS_SHA256}  pluginval.zip" | shasum -a 256 -c -
-          unzip -q pluginval.zip -d pluginval
-          chmod +x "pluginval/pluginval.app/Contents/MacOS/pluginval"
+        timeout-minutes: 20
+        uses: basilica-audio/.github/validate-macos@816a7c155e99d266f5a9b8cecd002b4328f30ada # v1
+        with:
+          vst3-path: ${{ steps.artefacts.outputs.vst3_path }}
+          component-path: ${{ steps.artefacts.outputs.component_path }}
+          au-subtype: Nave
+
+      - name: Upload validation logs (macOS)
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nave-macos-validation-logs
+          path: pluginval-logs/**
+          if-no-files-found: ignore
 
       - name: Download pluginval (Windows)
         if: runner.os == 'Windows'
@@ -199,63 +214,6 @@ jobs:
             exit 1
           }
           Expand-Archive -Path pluginval.zip -DestinationPath pluginval
-
-      - name: Install AU component (macOS)
-        id: install_au
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          COMPONENT_PATH: ${{ steps.artefacts.outputs.component_path }}
-        run: |
-          set -euo pipefail
-          # Installed before validation rather than after, because macOS only
-          # resolves an AU that is registered with the system: pluginval scans
-          # the component through AudioUnitPluginFormat, not by reading the
-          # bundle off disk.
-          COMPONENTS_DIR="$HOME/Library/Audio/Plug-Ins/Components"
-          COMPONENT_NAME=$(basename "$COMPONENT_PATH")
-          INSTALLED_PATH="${COMPONENTS_DIR:?}/${COMPONENT_NAME:?}"
-
-          mkdir -p "$COMPONENTS_DIR"
-          rm -rf "$INSTALLED_PATH"
-          cp -R "$COMPONENT_PATH" "$COMPONENTS_DIR/"
-          killall -9 AudioComponentRegistrar || true
-
-          echo "installed_component_path=$INSTALLED_PATH" >> "$GITHUB_OUTPUT"
-          echo "Installed AU component at: $INSTALLED_PATH"
-
-      - name: Run pluginval (macOS)
-        timeout-minutes: 10
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          VST3_PATH: ${{ steps.artefacts.outputs.vst3_path }}
-          COMPONENT_PATH: ${{ steps.install_au.outputs.installed_component_path }}
-        run: |
-          set -euo pipefail
-          PLUGINVAL="pluginval/pluginval.app/Contents/MacOS/pluginval"
-          mkdir -p pluginval-logs
-
-          validate() {
-            local label="$1" target="$2"
-            local log="pluginval-logs/${label}.log"
-            local rc=0
-
-            echo "::group::pluginval (${label}): ${target}"
-            set +e
-            "$PLUGINVAL" --strictness-level 10 --validate "$target" 2>&1 | tee "$log"
-            rc=${PIPESTATUS[0]}
-            set -e
-            echo "::endgroup::"
-
-            .github/scripts/assert-pluginval-passed.sh "$log" "$rc" "$label"
-          }
-
-          validate macos-vst3 "$VST3_PATH"
-          # The AU is a separately built binary. auval alone never put it through
-          # pluginval's strictness-10 sweep, so half the shipped macOS surface was
-          # unvalidated. See basilica-audio/Nave#36.
-          validate macos-au "$COMPONENT_PATH"
 
       - name: Run pluginval (Windows)
         timeout-minutes: 10
@@ -295,73 +253,6 @@ jobs:
 
           & bash .github/scripts/assert-pluginval-passed.sh $log $code 'windows-vst3'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: auval validation (macOS)
-        timeout-minutes: 5
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          auval -strict -v aufx Nave Yvsv
-
-      - name: Validate the x86_64 slice (macOS)
-        # Issue #52 (the basilica-audio/Crypta#108 twin): the pluginval and
-        # auval passes above exercise the arm64 slice only, so the Intel half
-        # of the shipped Universal Binary had no format validation at all.
-        # The script asserts the x86_64 slice is present (lipo -archs), thins
-        # a COPY of each bundle to x86_64 and puts it through pluginval
-        # strictness 10 (VST3 and AU both under `arch -x86_64`, so the AU is
-        # hosted in-process the way an Intel Mac hosts it - issue #64, the
-        # basilica-audio/Crypta#123 twin) and `arch -x86_64 auval -strict` -
-        # see the script's header for why thinning, not `arch`, is what
-        # selects the slice, and why `arch` is the hosting-mode control.
-        #
-        # Runs on every pull request (issue #64/basilica-audio/Crypta#125). It
-        # used to run only on push/workflow_dispatch, and that restriction was
-        # a cost decision: PR #110 measured this step at 3 min 26 s against a
-        # job believed to bill at a 10x multiplier for macOS. Both premises
-        # turned out to be wrong, per basilica-audio/Crypta#125: this
-        # repository is public, so GitHub-hosted runner minutes are billed at
-        # zero regardless of OS or event, and moving the AU pass to
-        # arch-matched, in-process hosting (issue #64) dropped the identical
-        # step in Crypta from 3 min 26 s to ~48 s of wall clock. With the cost
-        # at zero billable minutes and well under a minute of wall clock,
-        # there is no trade left to decline.
-        #
-        # Placing it inside this job rather than in a scheduled workflow of its
-        # own is what makes it affordable at all: it reuses the Universal
-        # Binary this job already built, so there is no second multi-minute
-        # build to pay for.
-        #
-        # The 15-minute step bound is unchanged: 3 min 26 s observed
-        # pre-#64/#123, plus headroom for a cold Rosetta install on a fresh
-        # image, which the script performs itself when needed.
-        timeout-minutes: 15
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          VST3_PATH: ${{ steps.artefacts.outputs.vst3_path }}
-          COMPONENT_PATH: ${{ steps.artefacts.outputs.component_path }}
-        run: |
-          set -euo pipefail
-          # The build-tree artefacts, not the installed copy: these are what
-          # the release ships, and the script thins copies of them rather than
-          # touching them.
-          .github/scripts/validate-macos-x86_64-slice.sh \
-            "$VST3_PATH" \
-            "$COMPONENT_PATH" \
-            "pluginval/pluginval.app/Contents/MacOS/pluginval"
-
-      - name: Upload x86_64 validation logs (macOS)
-        # On failure only: when this step is the one that goes red, the
-        # pluginval logs are the evidence, and they are long enough that
-        # reading them out of the job log alone is awkward.
-        if: failure() && runner.os == 'macOS'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nave-x86_64-validation-logs
-          path: build/x86_64-validation/logs/**
-          if-no-files-found: ignore
 
       - name: Upload plugin artefacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
