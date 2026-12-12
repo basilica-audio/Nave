@@ -17,15 +17,17 @@ Nave is a cabinet impulse-response (IR) loader built on JUCE 8, aimed at reampin
 ## Features
 
 - **IR loading, two independent slots** - load any WAV/AIFF impulse response into IR A and/or IR B via file choosers; loading happens off the audio thread and never blocks or allocates during playback
-- **IR Blend** - crossfades between IR A and IR B (e.g. two cabs, or two mic positions on the same cab), with automatic inter-IR phase alignment so blending never introduces comb-filtering from a timing mismatch between the two IRs
-- **Zero-latency convolution** - `juce::dsp::Convolution`'s zero-latency uniformly partitioned algorithm for both IR slots, so Nave never adds plugin delay compensation overhead
-- **Distance** - simulated mic-to-cab distance (a front-loaded proximity-effect bass cut plus high-frequency darkening - driven far more by loudspeaker directivity than literal air absorption at reamping distances - as the value increases); an explicit "off" position at its default
-- **Presets** - 10 factory presets plus full user preset save/load/import/export (single files and zip banks), with German frame-string localisation
-- **LoCut** - post-convolution high-pass, 20 Hz - 800 Hz (default 20 Hz, an explicit "off"/bypassed position), removes low-end mud
-- **HiCut** - post-convolution low-pass, 2 kHz - 20 kHz (default 20 kHz, also an explicit "off" position), tames fizz
+- **IR Blend** - blends IR A and IR B (e.g. two cabs, or two mic positions on the same cab) in one of two modes: **Crossfade** (two parallel convolvers) or **Morph** (minimum-phase interpolation, which avoids the comb filtering a 50% crossfade produces). IR Align (Legacy or Precise) aligns the two IRs' onsets
+- **IR B controls** - Trim, Polarity and Delay (-5 to +5 ms) for IR B, per-slot Min-Phase, and IR Gain Match (Energy or Loudness)
+- **Bundled IRs** - nine modelled cabinet IRs, plus a browsable IR library folder
+- **Zero-latency convolution** - uniformly partitioned `juce::dsp::Convolution`; Nave reports zero latency in every configuration
+- **Distance** - simulated mic-to-cab distance (a front-loaded proximity-effect bass cut plus high-frequency darkening as the value increases); an explicit "off" position at its default. Distance Air optionally adds the matching time-of-flight delay
+- **Presets** - 10 factory presets plus user preset save/load/import/export (single files and zip banks); German frame strings
+- **LoCut** - post-convolution high-pass, 20 Hz - 800 Hz (default 20 Hz, an explicit "off" position), 12 or 24 dB/oct
+- **HiCut** - post-convolution low-pass, 2 kHz - 20 kHz (default 20 kHz, also "off"), 12 or 24 dB/oct
 - **Mix** - dry/wet, default 100% (fully wet) - a cabinet IR is normally run fully in the signal path
 - **Level** - output trim, -24 dB to +24 dB
-- Full state save/recall via `AudioProcessorValueTreeState`, including both loaded IRs' file paths
+- Full state save/recall: parameters plus both loaded IRs, embedded in the session
 
 ## Signal flow
 
@@ -50,6 +52,15 @@ See [`docs/architecture.md`](docs/architecture.md) for the full breakdown, inclu
 | Distance | 0 – 100 | 0 (off) | % | Simulated mic-to-cab distance coloration; bypassed entirely at its minimum. |
 | Mix | 0 – 100 | 100 (fully wet) | % | Dry/wet blend against the original input. |
 | Level | -24 – +24 | 0 | dB | Output trim, applied last. |
+| Blend Mode | Crossfade / Morph | Crossfade | — | How IR A and IR B are blended. |
+| IR Align | Legacy / Precise | Precise (Legacy for sessions saved before v0.3.0) | — | Onset alignment of IR B to IR A. |
+| IR B Trim | -24 – +24 | 0 | dB | Level of IR B. |
+| IR B Polarity | off / on | off | — | Inverts IR B (Crossfade mode only). |
+| IR B Delay | -5 – +5 | 0 | ms | Delays IR B against IR A (negative values delay IR A). |
+| IR Gain Match | Energy / Loudness | Energy | — | How each IR is level-matched on load. |
+| IR A Min-Phase / IR B Min-Phase | off / on | off | — | Minimum-phase transform of the slot's IR. |
+| Distance Air | off / on | off | — | Adds mic-distance time of flight to the wet path. |
+| LoCut Slope / HiCut Slope | 12 / 24 | 12 | dB/oct | Filter steepness. |
 
 Full musical context and usage tips: [`docs/manual.md`](docs/manual.md).
 
@@ -61,7 +72,7 @@ Full musical context and usage tips: [`docs/manual.md`](docs/manual.md).
 | M1 | DSP completion & test coverage - IR Blend, Distance emulation, inter-IR phase alignment, broadened Catch2 suite | Done (IR browser + bundled IR library deferred - see issue tracker) |
 | M2 | Presets & state recall - preset system, factory presets, DE frame localisation | Done |
 | M3 | GUI & accessibility - custom LookAndFeel, accessibility pass | Planned |
-| M4 | Release - code signing, notarization, installers, v1.0.0 | Planned |
+| M4 | Release - signed and notarized macOS builds are shipping; installers and v1.0.0 | In progress |
 <!-- ==END BODY== -->
 
 ## Documentation
