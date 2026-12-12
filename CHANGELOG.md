@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **AU parameter order is pinned** (#78). A test now fixes every parameter's ID and version hint, so
+  parameters added after v0.5.0 must carry a higher hint (600 for v0.6.0) and cannot move the AU
+  index of shipped ones. No parameter changed. Sound: unchanged.
 - **User presets keep their IR Align setting** (#79). Saved presets carried no schema version, so
   recalling one reset IR Align to Legacy. Presets now record it, and existing ones written by
   v0.3.0 or later load as saved. **Sound-changing** for those presets: they now sound as saved,
