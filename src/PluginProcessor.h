@@ -112,7 +112,8 @@ public:
     const juce::AudioBuffer<float>& getLoadedImpulseResponse (int slotIndex) const noexcept;
     double getLoadedImpulseResponseSampleRate (int slotIndex) const noexcept;
 
-    // Installs this processor's issue-#42 IR-reference hooks onto `manager`
+    // Installs this processor's preset hooks (schema version and the issue-#42
+    // IR references) onto `manager`
     // (see PresetManagerConfig::captureExtraFields/applyExtraFields). Done
     // for the processor's own `presetManager` at construction; also public so
     // a test can drive an isolated manager - one pointed at a scratch preset

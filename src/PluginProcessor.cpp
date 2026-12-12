@@ -80,6 +80,19 @@ namespace
         return config;
     }
 
+    // A preset's "stateVersion". User presets saved by v0.3.0-v0.5.0 carry
+    // none (issue #79), so for those the writing build's version decides.
+    int presetSchemaVersion (const juce::var& preset)
+    {
+        if (preset.hasProperty (ParamIDs::stateVersionProperty))
+            return static_cast<int> (preset[ParamIDs::stateVersionProperty]);
+
+        const auto version = juce::StringArray::fromTokens (preset["pluginVersion"].toString(), ".", "");
+        const auto writtenSinceSchema2 = version[0].getIntValue() > 0 || version[1].getIntValue() >= 3;
+
+        return writtenSinceSchema2 ? IrState::currentSchemaVersion : IrState::legacySchemaVersion;
+    }
+
     // BinaryData symbol names are derived from the presets/factory/*.json
     // file names passed to juce_add_binary_data() in CMakeLists.txt (dots
     // become underscores) - this list must stay in sync with that SOURCES
@@ -162,17 +175,6 @@ NaveAudioProcessor::NaveAudioProcessor()
     for (const auto* id : { ParamIDs::alignMode, ParamIDs::irGainMode,
                              ParamIDs::irAMinPhase, ParamIDs::irBMinPhase })
         apvts.addParameterListener (id, this);
-
-    // Presets carry parameter values but not the plugin's schema version, so
-    // a preset written before v0.3.0 needs the same alignMode migration a
-    // v0.2 session does - otherwise recalling an old preset would silently
-    // upgrade its alignment maths and change how it sounds. Sharing
-    // IrState::migrateParametersIfNeeded() with setStateInformation() means
-    // the two paths can never drift apart.
-    presetManager.setSchemaMigrationCallback ([this] (int declaredVersion)
-    {
-        IrState::migrateParametersIfNeeded (apvts, declaredVersion);
-    });
 
     // Issue #42: presets may carry an OPTIONAL reference to the IR they were
     // made with (src/presets/IrReference.h). Installed through
@@ -534,8 +536,19 @@ double NaveAudioProcessor::getLoadedImpulseResponseSampleRate (int slotIndex) co
 void NaveAudioProcessor::installPresetIrCallbacks (basilica::presets::PresetManager& manager)
 {
     manager.setExtraFieldCallbacks (
-        [this] (juce::DynamicObject& presetObject) { capturePresetIrReferences (presetObject); },
-        [this] (const juce::var& presetObject) { applyPresetIrReferences (presetObject); });
+        [this] (juce::DynamicObject& presetObject)
+        {
+            presetObject.setProperty (ParamIDs::stateVersionProperty, IrState::currentSchemaVersion);
+            capturePresetIrReferences (presetObject);
+        },
+        [this] (const juce::var& presetObject)
+        {
+            // Before the IR references: alignMode decides how IR B is aligned
+            // when it loads. Shared with setStateInformation(), so old presets
+            // and old sessions migrate the same way.
+            IrState::migrateParametersIfNeeded (apvts, presetSchemaVersion (presetObject));
+            applyPresetIrReferences (presetObject);
+        });
 }
 
 std::vector<juce::File> NaveAudioProcessor::getIrSearchRoots() const
