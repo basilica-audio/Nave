@@ -94,6 +94,9 @@ juce_add_binary_data(NaveBinaryData SOURCES
     presets/factory/evenBlend.json
     presets/factory/parallelCabBlendedDry.json
     presets/factory/micMorph.json
+    presets/factory/bassPunch.json
+    presets/factory/bassVintage.json
+    presets/factory/bassHorn.json
     presets/factory/tightStack.json
     resources/i18n/de.txt
     # M3 photoreal GUI assets (resources/gui/, copied from the suite's

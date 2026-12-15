@@ -534,6 +534,8 @@ TEST_CASE ("Applying a preset without a schema version migrates it", "[state][mi
     // must NOT migrate; a pre-v0.3.0 preset (no stateVersion) must.
     SECTION ("a versioned preset leaves alignment alone")
     {
+        processor.setBundledIrCacheDirectoryForTests (
+            juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("NaveIrStateBundledIrs"));
         REQUIRE (processor.presetManager.loadPreset ("Default"));
         CHECK (alignParameter->getIndex() == 1);
     }

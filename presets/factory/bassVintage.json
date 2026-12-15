@@ -1,0 +1,33 @@
+{
+    "format": "basilica-preset-1",
+    "plugin": "com.yvesvogl.nave",
+    "pluginVersion": "0.3.0",
+    "stateVersion": 2,
+    "name": "Bass Vintage (1x15)",
+    "category": "Bass",
+    "ir": {
+        "a": {
+            "sha256": "fd7de6a4fbe4e1fe6a820b657a2dc5e6693db74236ef668c23374d7eee8182e4",
+            "name": "Modelled 1x15 Vintage"
+        }
+    },
+    "parameters": {
+        "loCut": 40.0,
+        "hiCut": 4500.0,
+        "irBlend": 0.0,
+        "micDistance": 0.0,
+        "mix": 100.0,
+        "level": 0.0,
+        "blendMode": 0.0,
+        "alignMode": 1.0,
+        "irBTrim": 0.0,
+        "irBPolarity": 0.0,
+        "irBDelay": 0.0,
+        "irGainMode": 0.0,
+        "irAMinPhase": 0.0,
+        "irBMinPhase": 0.0,
+        "distanceAir": 0.0,
+        "loCutSlope": 0.0,
+        "hiCutSlope": 0.0
+    }
+}

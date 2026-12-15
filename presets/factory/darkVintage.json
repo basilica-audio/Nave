@@ -5,6 +5,12 @@
     "stateVersion": 2,
     "name": "Dark Vintage",
     "category": "Guitar",
+    "ir": {
+        "a": {
+            "sha256": "937862d8de3a3fddd0e036c211334d69197e52a2572c72cefe7d346aae3d99e9",
+            "name": "Modelled 1x12 Combo Cone"
+        }
+    },
     "parameters": {
         "loCut": 180.0,
         "hiCut": 4500.0,

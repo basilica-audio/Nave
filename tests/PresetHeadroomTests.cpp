@@ -46,11 +46,11 @@ namespace
     // the line. No preset in this repo currently needs one.
     constexpr double headroomTargetDbfs = -0.3;
 
-    // Ten factory presets ship - CMakeLists.txt's juce_add_binary_data
+    // Thirteen factory presets ship - CMakeLists.txt's juce_add_binary_data
     // list and PluginProcessor.cpp's makeFactoryPresetAssets() must agree with
     // this. Asserted below so that "the preset library stopped loading" is
     // distinguishable from "every preset passed".
-    constexpr int shippedFactoryPresetCount = 10;
+    constexpr int shippedFactoryPresetCount = 13;
 
     // The two ways a user actually arrives at a factory preset, which are NOT
     // equivalent and are both gated below.
@@ -172,6 +172,11 @@ namespace
                                       Arrival arrival)
     {
         NaveAudioProcessor processor;
+
+        // Every factory preset names bundled cabinets; keep their materialised
+        // copies out of the user's real application-data folder.
+        processor.setBundledIrCacheDirectoryForTests (
+            juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("NaveHeadroomBundledIrs"));
 
         if (presetName.isNotEmpty() && arrival == Arrival::sessionLoad)
             REQUIRE (processor.presetManager.loadPreset (presetName));

@@ -1,0 +1,37 @@
+{
+    "format": "basilica-preset-1",
+    "plugin": "com.yvesvogl.nave",
+    "pluginVersion": "0.3.0",
+    "stateVersion": 2,
+    "name": "Bass Punch (8x10)",
+    "category": "Bass",
+    "ir": {
+        "a": {
+            "sha256": "67aa93d0e238e88b74b455c3b5322d455d61c007620ace2d2cb88b54c6a793e2",
+            "name": "Modelled 8x10 Cone"
+        },
+        "b": {
+            "sha256": "551d27888c679e864342d70a76c0298a8dbbaf21cb33b81ed995f387bf63a1c3",
+            "name": "Modelled 8x10 Edge"
+        }
+    },
+    "parameters": {
+        "loCut": 35.0,
+        "hiCut": 6000.0,
+        "irBlend": 30.0,
+        "micDistance": 0.0,
+        "mix": 100.0,
+        "level": 0.0,
+        "blendMode": 0.0,
+        "alignMode": 1.0,
+        "irBTrim": 0.0,
+        "irBPolarity": 0.0,
+        "irBDelay": 0.0,
+        "irGainMode": 0.0,
+        "irAMinPhase": 0.0,
+        "irBMinPhase": 0.0,
+        "distanceAir": 0.0,
+        "loCutSlope": 0.0,
+        "hiCutSlope": 0.0
+    }
+}

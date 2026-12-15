@@ -131,6 +131,9 @@ namespace
             { BinaryData::parallelCabBlendedDry_json, BinaryData::parallelCabBlendedDry_jsonSize },
             { BinaryData::micMorph_json, BinaryData::micMorph_jsonSize },
             { BinaryData::tightStack_json, BinaryData::tightStack_jsonSize },
+            { BinaryData::bassPunch_json, BinaryData::bassPunch_jsonSize },
+            { BinaryData::bassVintage_json, BinaryData::bassVintage_jsonSize },
+            { BinaryData::bassHorn_json, BinaryData::bassHorn_jsonSize },
         };
     }
 

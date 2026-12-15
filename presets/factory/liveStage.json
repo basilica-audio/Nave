@@ -5,6 +5,12 @@
     "stateVersion": 2,
     "name": "Live Stage",
     "category": "Guitar",
+    "ir": {
+        "a": {
+            "sha256": "7248ecba47f2bb2aa6658dda8a962fbbe55bd21e6d04d2e4c23f6497965bf671",
+            "name": "Modelled 2x12 Alnico Cone"
+        }
+    },
     "parameters": {
         "loCut": 80.0,
         "hiCut": 8000.0,
