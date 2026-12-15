@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A fresh instance is a cabinet, and every factory preset names its cabinets.** The factory
+  `Default` now loads the bundled 4x12 Ceramic Cone into slot A; before, a new instance was a
+  delta passthrough and seven of ten factory presets were EQ on a delta. Every preset now
+  references bundled IRs, and three Bass presets (8x10, 1x15, 4x10 Horn) are new. **Sound-changing**:
+  default voice and all factory presets. Saved sessions are unaffected.
+
 ### Fixed
 
 - **AU parameter order is pinned** (#78). A test now fixes every parameter's ID and version hint, so
