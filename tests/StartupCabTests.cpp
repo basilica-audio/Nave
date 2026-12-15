@@ -67,13 +67,18 @@ TEST_CASE ("A fresh instance is audibly not a passthrough", "[startup][ir]")
 
     REQUIRE (TestHelpers::allSamplesFinite (processed));
 
-    const auto inRms = rmsOf (reference, 12000);
-    const auto outRms = rmsOf (processed, 12000);
-    REQUIRE (outRms > 0.0f);
+    // Residual against the input: a delta (or any unity-gain, zero-phase
+    // pass) leaves ~0; a cabinet leaves a large fraction of the input level
+    // whatever its gain at this frequency.
+    juce::AudioBuffer<float> residual;
+    residual.makeCopyOf (processed);
+    for (int c = 0; c < 2; ++c)
+        residual.addFrom (c, 0, reference, c, 0, residual.getNumSamples(), -1.0f);
 
-    const auto deltaDb = 20.0f * std::log10 (outRms / inRms);
-    INFO ("level change at 3 kHz: " << deltaDb << " dB");
-    CHECK (std::abs (deltaDb) > 1.0f);
+    const auto inRms = rmsOf (reference, 12000);
+    const auto residualRms = rmsOf (residual, 12000);
+    INFO ("residual / input at 3 kHz: " << residualRms / inRms);
+    CHECK (residualRms > 0.1f * inRms);
 }
 
 TEST_CASE ("Saved state overrides the startup cabinet", "[startup][ir]")
