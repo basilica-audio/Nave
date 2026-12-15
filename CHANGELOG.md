@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Impulse responses load at unity level, at any sample rate** (Energy gain mode). JUCE's
+  normalisation scaled every IR to a fixed energy, so loading a cabinet cost 9-13 dB and the same
+  IR played about 3 dB louder per octave of session rate. New and reset instances now scale each IR
+  so a pink-weighted signal (80 Hz - 6 kHz) keeps its level. Sessions saved by earlier versions keep
+  the old level model, even when re-saved. Loudness mode is unchanged. **Sound-changing** for new
+  instances (louder than before by the amounts above); factory presets were voiced at the old level.
 - **A fresh instance is a cabinet, and every factory preset names its cabinets.** The factory
   `Default` now loads the bundled 4x12 Ceramic Cone into slot A; before, a new instance was a
   delta passthrough and seven of ten factory presets were EQ on a delta. Every preset now
