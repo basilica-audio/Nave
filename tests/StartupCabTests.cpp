@@ -52,7 +52,7 @@ TEST_CASE ("A fresh instance is audibly not a passthrough", "[startup][ir]")
 
     // 3 kHz sits above the cabinet's presence region and well inside where a
     // delta would pass it at unity; the cabinet must change the level.
-    juce::AudioBuffer<float> reference (2, 24000);
+    juce::AudioBuffer<float> reference (2, 48 * 512);
     TestHelpers::fillWithSine (reference, 48000.0, 3000.0, 0.5f);
 
     juce::AudioBuffer<float> processed;
@@ -61,7 +61,8 @@ TEST_CASE ("A fresh instance is audibly not a passthrough", "[startup][ir]")
     juce::MidiBuffer midi;
     for (int pos = 0; pos < processed.getNumSamples(); pos += 512)
     {
-        juce::AudioBuffer<float> block (processed.getArrayOfWritePointers(), 2, pos, 512);
+        const auto thisBlock = juce::jmin (512, processed.getNumSamples() - pos);
+        juce::AudioBuffer<float> block (processed.getArrayOfWritePointers(), 2, pos, thisBlock);
         processor.processBlock (block, midi);
     }
 
