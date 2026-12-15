@@ -126,4 +126,12 @@ namespace ParamIDs
     inline constexpr auto stateVersionProperty = "stateVersion";
     inline constexpr auto irAudioAProperty = "irAudioA";
     inline constexpr auto irAudioBProperty = "irAudioB";
+
+    // Level model of Energy gain mode (FIX2, src/dsp/IrUnityLevel.h). Present
+    // and true: IRs are scaled to unity pink-weighted gain at any sample rate.
+    // Absent: the session was saved by a build that used JUCE's energy
+    // normalisation, and keeps that level. Not a parameter, not a schema bump:
+    // a legacy session re-saved by this build must stay legacy, which a
+    // version number stamped on save could not express.
+    inline constexpr auto unityIrLevelProperty = "unityIrLevel";
 }
