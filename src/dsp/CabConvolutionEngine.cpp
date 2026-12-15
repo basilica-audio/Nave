@@ -117,19 +117,6 @@ void CabConvolutionEngine::prepare (const juce::dsp::ProcessSpec& spec)
     // needs to be done here - see the class-level docs on
     // juce::dsp::Convolution::prepare() for this contract. Same story for
     // slot B.
-    // Unity level bakes hostRate / irRate into the staged buffer, so a new
-    // host rate needs the slots rebuilt before they are handed to JUCE.
-    if (unityIrLevel && gainMode == GainMode::Energy && sampleRate != unityLevelPreparedSampleRate)
-    {
-        unityLevelPreparedSampleRate = sampleRate;
-
-        if (hasUserIrA)
-            applySlotA();
-
-        if (hasUserIrB)
-            applySlotB();
-    }
-
     if (! anyImpulseResponseLoaded)
         loadDefaultImpulseResponse();
 
@@ -587,11 +574,10 @@ void CabConvolutionEngine::loadIntoConvolver (StagedIrLoad& destination,
                                 ? juce::dsp::Convolution::Normalise::no
                                 : juce::dsp::Convolution::Normalise::yes;
 
-    // Unity level: the buffer was scaled for a unity gain at its own rate. JUCE
-    // resamples it to the host rate without touching the per-sample amplitude,
-    // so the digital gain scales by hostRate / irRate; undo that here.
-    if (unityEnergy && bufferSampleRate > 0.0 && sampleRate > 0.0)
-        buffer.applyGain (static_cast<float> (bufferSampleRate / sampleRate));
+    // Unity level: the buffer is scaled for unity gain at its own rate. With
+    // Normalise::no JUCE resamples it and multiplies by irRate / hostRate
+    // itself (juce_Convolution.cpp, makeEngine()), so the level carries over to
+    // any host rate without further work here.
 
     stageIrLoad (destination, std::move (buffer), bufferSampleRate, isStereo, normalise);
 }

@@ -17,8 +17,9 @@
 // returns 1, and the result does not depend on the rate the IR was stored at.
 //
 // The host-rate half of the story (an IR resampled to another rate keeps its
-// per-sample amplitude, so its digital gain scales by newRate / irRate) is the
-// caller's: see CabConvolutionEngine::loadIntoConvolver().
+// per-sample amplitude, so its digital gain scales by newRate / irRate) is
+// done by juce::dsp::Convolution with Normalise::no, and by MorphEngine's
+// non-normalised branch.
 namespace IrUnityLevel
 {
     inline constexpr double bandLowHz = 80.0;

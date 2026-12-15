@@ -795,7 +795,6 @@ private:
     IrAlignment::Mode alignMode = IrAlignment::Mode::Precise;
     GainMode gainMode = GainMode::Energy;
     bool unityIrLevel = false;
-    double unityLevelPreparedSampleRate = 0.0;
     bool irAMinPhaseEnabled = false;
     bool irBMinPhaseEnabled = false;
 
