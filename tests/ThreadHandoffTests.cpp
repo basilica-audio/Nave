@@ -2,6 +2,7 @@
 #include "ir/IrContentIndex.h"
 #include "ir/IrLibrary.h"
 #include "params/ParameterIds.h"
+#include "presets/IrReference.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -71,18 +72,18 @@ TEST_CASE ("IrContentIndex hashes only files of the expected size", "[ir-library
 
     const auto target = dir.root.getChildFile ("target.wav");
     REQUIRE (target.replaceWithText (juce::String::repeatedString ("y", 500)));
-    const auto digest = juce::SHA256 (target).toHexString();
+    const auto digest = basilica::presets::contentHashOfFile (target);
 
     basilica::ir::IrContentIndex index;
     index.setSearchRoots ({ dir.root });
 
     // Unknown size: every candidate is read.
-    CHECK (index.findByContentHash (digest) == target);
+    CHECK (index.findByContentHash (digest).getFullPathName().toStdString() == target.getFullPathName().toStdString());
     CHECK (index.getHashedFileCount() == 21);
 
     // Known size: only the one file of that size is read.
     index.clearCache();
-    CHECK (index.findByContentHash (digest, target.getSize()) == target);
+    CHECK (index.findByContentHash (digest, target.getSize()).getFullPathName().toStdString() == target.getFullPathName().toStdString());
     CHECK (index.getHashedFileCount() == 1);
 }
 
