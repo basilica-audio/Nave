@@ -46,7 +46,8 @@ namespace basilica::ir::IrLibrary
         if (! root.isDirectory() || maxFiles <= 0)
             return results;
 
-        for (const auto& entry : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles))
+        for (const auto& entry : juce::RangedDirectoryIterator (root, true, "*", juce::File::findFiles,
+                                                                     juce::File::FollowSymlinks::noCycles))
         {
             if (shouldAbort != nullptr && shouldAbort())
                 return {}; // aborted scans yield nothing, never a partial listing

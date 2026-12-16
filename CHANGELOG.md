@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Closing the editor no longer stalls on a hung IR library folder** (up to 5 s before). Not sound-changing.
+- **No `triggerAsyncUpdate()` from the audio thread; IR lookup reads fewer files; symlink loops.**
+  Content-changing parameters changed by host automation now raise an atomic flag that a
+  message-thread timer turns into the reconfiguration. Resolving a bundled-cab preset reference only
+  hashes library files of the bundled IR's exact size. The library scan no longer follows symlink
+  cycles. Not sound-changing.
 - **AU parameter order is pinned** (#78). A test now fixes every parameter's ID and version hint, so
   parameters added after v0.5.0 must carry a higher hint (600 for v0.6.0) and cannot move the AU
   index of shipped ones. No parameter changed. Sound: unchanged.

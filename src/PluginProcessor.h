@@ -9,6 +9,7 @@
 #include "presets/IrReference.h"
 #include "presets/PresetManager.h"
 
+#include <atomic>
 #include <functional>
 
 // Nave: a cabinet impulse-response (IR) loader for reamping guitar/bass DI
@@ -22,7 +23,9 @@
 // set the value, which for host automation is the audio thread.
 //
 // AsyncUpdater is the bridge: parameterChanged() only calls
-// triggerAsyncUpdate() (documented real-time safe, and it coalesces), and the
+// triggerAsyncUpdate() when on the message thread, or raises an atomic flag
+// that a 30 Hz message-thread timer converts into the same call (the
+// AsyncUpdater docs warn trigger may block on a real-time thread), and the
 // actual reconfiguration happens later on the message thread in
 // handleAsyncUpdate(). The remaining parameters stay on the per-block polling
 // path, which is cheaper and has no ordering requirements.
@@ -248,6 +251,16 @@ public:
 private:
     void parameterChanged (const juce::String& parameterId, float newValue) override;
     void handleAsyncUpdate() override;
+    void pollReconfigureRequest();
+
+public:
+    // Test hook: a reconfiguration is queued (flag raised or async update armed).
+    bool isReconfigurePending() const noexcept
+    {
+        return reconfigureRequested.load (std::memory_order_acquire) || isUpdatePending();
+    }
+
+private:
 
     // Pushes the audio-thread-safe v0.3.0 parameters into the engine. Called
     // every block, like the v0.1/v0.2 parameters.
@@ -287,6 +300,19 @@ private:
     juce::String bundledDisplayNameForContentHash (const juce::String& contentHash) const;
 
     basilica::ir::IrContentIndex irContentIndex;
+
+    // Audio-thread -> message-thread hand-off flag, see parameterChanged().
+    std::atomic<bool> reconfigureRequested { false };
+
+    struct ReconfigurePoller final : private juce::Timer
+    {
+        explicit ReconfigurePoller (NaveAudioProcessor& o) : owner (o) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
+        void timerCallback() override { owner.pollReconfigureRequest(); }
+        NaveAudioProcessor& owner;
+    };
+    ReconfigurePoller reconfigurePoller { *this };
     juce::File bundledIrCacheDirectoryOverride; // empty = the real location
     juce::String presetIrNotice;
 
