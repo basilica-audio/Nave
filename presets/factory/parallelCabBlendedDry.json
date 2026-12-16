@@ -5,6 +5,12 @@
     "stateVersion": 2,
     "name": "Parallel Cab (Blended Dry)",
     "category": "Guitar",
+    "ir": {
+        "a": {
+            "sha256": "f5677e4a2d6f0468b3c4ffd2224f22d2e3355cb49a4edee513d486eee1ceec15",
+            "name": "Modelled 4x12 Ceramic Edge"
+        }
+    },
     "parameters": {
         "loCut": 20.0,
         "hiCut": 20000.0,

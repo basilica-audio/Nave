@@ -114,6 +114,9 @@ namespace
             { BinaryData::parallelCabBlendedDry_json, BinaryData::parallelCabBlendedDry_jsonSize },
             { BinaryData::micMorph_json, BinaryData::micMorph_jsonSize },
             { BinaryData::tightStack_json, BinaryData::tightStack_jsonSize },
+            { BinaryData::bassPunch_json, BinaryData::bassPunch_jsonSize },
+            { BinaryData::bassVintage_json, BinaryData::bassVintage_jsonSize },
+            { BinaryData::bassHorn_json, BinaryData::bassHorn_jsonSize },
         };
     }
 
@@ -770,7 +773,7 @@ TEST_CASE ("Factory presets: every reference resolves against the bundled librar
     processor.installPresetIrCallbacks (manager);
 
     const auto all = manager.getAllPresets();
-    REQUIRE (all.size() == 10);
+    REQUIRE (all.size() == 13);
 
     int referencedPresets = 0;
 
@@ -796,11 +799,9 @@ TEST_CASE ("Factory presets: every reference resolves against the bundled librar
         }
     }
 
-    // Not a vacuous pass: the three presets whose sound is a specific pair of
-    // captures (Even Blend, Mic Morph, Touch of Room Mic - see docs/presets.md)
-    // do carry references. The rest are tone-shaping recipes meant to apply to
-    // whatever cabinet the player has, and deliberately reference nothing.
-    CHECK (referencedPresets == 3);
+    // Not a vacuous pass: every factory preset names its cabinet(s), so none
+    // is an EQ on a delta (FIX1). The library resolves all of them.
+    CHECK (referencedPresets == 13);
 }
 
 TEST_CASE ("Factory presets: the referenced ones load both slots from the bundled library",

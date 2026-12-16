@@ -121,6 +121,28 @@ public:
     // code path rather than a re-implementation of it.
     void installPresetIrCallbacks (basilica::presets::PresetManager& manager);
 
+    // Whether the IR the startup preset references (the factory "Default" loads
+    // a bundled 4x12) is loaded when a processor is constructed. On in the
+    // plug-in; the test suite's main() switches it off so the tests that assert
+    // on a bare, passthrough processor keep doing so, and the tests that cover
+    // the shipped startup state switch it back on.
+    static void setStartupCabEnabled (bool enabled) noexcept { startupCabEnabled().store (enabled); }
+    static bool isStartupCabEnabled() noexcept { return startupCabEnabled().load(); }
+
+    // Where processors constructed from now on materialise bundled IRs, instead
+    // of the user's application-data folder. Tests only; an empty file restores
+    // the real location.
+    static void setDefaultBundledIrCacheDirectoryForTests (const juce::File& folder);
+
+    static std::atomic<bool>& startupCabEnabled() noexcept
+    {
+        static std::atomic<bool> enabled { true };
+        return enabled;
+    }
+
+    // True only while the constructor applies the startup preset.
+    bool applyingStartupPreset = false;
+
     juce::AudioProcessorValueTreeState apvts;
 
     // M2 preset system (.scaffold/specs/preset-system-m2.md,

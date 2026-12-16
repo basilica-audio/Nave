@@ -1,0 +1,33 @@
+{
+    "format": "basilica-preset-1",
+    "plugin": "com.yvesvogl.nave",
+    "pluginVersion": "0.3.0",
+    "stateVersion": 2,
+    "name": "Bass Horn (4x10)",
+    "category": "Bass",
+    "ir": {
+        "a": {
+            "sha256": "b7e98317d45a340cff6853392a1fde3bcf4f446a6a7e5f7a0336dabeca1537f4",
+            "name": "Modelled 4x10 Horn"
+        }
+    },
+    "parameters": {
+        "loCut": 40.0,
+        "hiCut": 7000.0,
+        "irBlend": 0.0,
+        "micDistance": 0.0,
+        "mix": 100.0,
+        "level": 0.0,
+        "blendMode": 0.0,
+        "alignMode": 1.0,
+        "irBTrim": 0.0,
+        "irBPolarity": 0.0,
+        "irBDelay": 0.0,
+        "irGainMode": 0.0,
+        "irAMinPhase": 0.0,
+        "irBMinPhase": 0.0,
+        "distanceAir": 0.0,
+        "loCutSlope": 0.0,
+        "hiCutSlope": 0.0
+    }
+}

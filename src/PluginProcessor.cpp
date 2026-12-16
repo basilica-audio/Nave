@@ -112,6 +112,9 @@ namespace
             { BinaryData::parallelCabBlendedDry_json, BinaryData::parallelCabBlendedDry_jsonSize },
             { BinaryData::micMorph_json, BinaryData::micMorph_jsonSize },
             { BinaryData::tightStack_json, BinaryData::tightStack_jsonSize },
+            { BinaryData::bassPunch_json, BinaryData::bassPunch_jsonSize },
+            { BinaryData::bassVintage_json, BinaryData::bassVintage_jsonSize },
+            { BinaryData::bassHorn_json, BinaryData::bassHorn_jsonSize },
         };
     }
 
@@ -125,6 +128,12 @@ namespace
     // the other, so the asset vector is constructed first and destroyed last
     // - no lifetime hazard from the pointers BundledIrSource keeps into it.
     // Function-local static initialisation is thread-safe in C++11 and later.
+    juce::File& defaultBundledIrCacheOverride()
+    {
+        static juce::File folder;
+        return folder;
+    }
+
     const basilica::ir::BundledIrSource& bundledIrSource()
     {
         static const basilica::ir::BundledIrSource source { nave::factoryIrAssets() };
@@ -180,6 +189,8 @@ NaveAudioProcessor::NaveAudioProcessor()
     // made with (src/presets/IrReference.h). Installed through
     // PresetManager's generic extra-field hooks so the portable preset class
     // never learns what an impulse response is.
+    bundledIrCacheDirectoryOverride = defaultBundledIrCacheOverride();
+
     refreshIrSearchRoots();
 
     installPresetIrCallbacks (presetManager);
@@ -188,11 +199,12 @@ NaveAudioProcessor::NaveAudioProcessor()
     // preset > the ParameterLayout defaults apvts was just constructed
     // with above (see PresetManager::applyStartupDefault()'s docs).
     //
-    // The factory "Default" preset carries no IR reference (it is the
-    // certified passthrough state), so the hook installed above costs this
-    // construction-time load nothing: applyPresetIrReferences() returns
-    // before touching the file system when a preset references nothing.
+    // The factory "Default" preset references the bundled 4x12 cone, so a
+    // fresh instance sounds like a cabinet instead of a passthrough. The
+    // reference resolves from the embedded copy; nothing needs installing.
+    applyingStartupPreset = true;
     presetManager.applyStartupDefault();
+    applyingStartupPreset = false;
 }
 
 NaveAudioProcessor::~NaveAudioProcessor()
@@ -592,6 +604,11 @@ juce::File NaveAudioProcessor::getBundledIrCacheDirectory() const
                : basilica::ir::IrLibrary::bundledCacheDirectory();
 }
 
+void NaveAudioProcessor::setDefaultBundledIrCacheDirectoryForTests (const juce::File& folder)
+{
+    defaultBundledIrCacheOverride() = folder;
+}
+
 void NaveAudioProcessor::setBundledIrCacheDirectoryForTests (const juce::File& folder)
 {
     bundledIrCacheDirectoryOverride = folder;
@@ -683,6 +700,11 @@ void NaveAudioProcessor::applyPresetIrReferences (const juce::var& presetObject)
     // misses would keep showing a message about a preset the user has since
     // moved on from. Hence the single publishing exit below rather than an
     // early return.
+    // The startup preset's cabinet is skipped when the suite asks for a bare
+    // processor (see setStartupCabEnabled()).
+    if (applyingStartupPreset && ! isStartupCabEnabled())
+        return;
+
     const auto previousNotice = presetIrNotice;
     presetIrNotice.clear();
 
