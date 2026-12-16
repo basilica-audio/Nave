@@ -29,6 +29,11 @@ namespace
 TEST_CASE ("A parameter change from a non-message thread does not arm the AsyncUpdater", "[thread][state]")
 {
     NaveAudioProcessor processor;
+
+    // The startup preset arms one update on the message thread; drain it.
+    for (int i = 0; i < 100 && processor.isReconfigurePending(); ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
     REQUIRE_FALSE (processor.isReconfigurePending());
 
     // Stand-in for host automation delivered on the audio thread.
@@ -94,7 +99,7 @@ TEST_CASE ("scan terminates on a symlink cycle", "[ir-library]")
     const auto sub = dir.root.getChildFile ("sub");
     REQUIRE (sub.createDirectory().wasOk());
     REQUIRE (sub.getChildFile ("cab.wav").replaceWithText ("x"));
-    REQUIRE (sub.getChildFile ("loop").createSymbolicLink (dir.root, true));
+    REQUIRE (dir.root.createSymbolicLink (sub.getChildFile ("loop"), true));
 
     const auto results = basilica::ir::IrLibrary::scan (dir.root);
     CHECK (results.size() >= 1);
