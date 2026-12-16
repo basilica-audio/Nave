@@ -195,6 +195,15 @@ NaveAudioProcessor::NaveAudioProcessor()
 
     installPresetIrCallbacks (presetManager);
 
+    // A new instance uses the unity IR level model; sessions saved before it
+    // existed lack the property and keep their level (setStateInformation).
+    // Like the startup cabinet, bare processors in the test suite opt out.
+    if (isStartupCabEnabled())
+    {
+        apvts.state.setProperty (ParamIDs::unityIrLevelProperty, true, nullptr);
+        engine.setUnityIrLevel (true);
+    }
+
     // M2 default resolution: user "Default" preset > factory "Default"
     // preset > the ParameterLayout defaults apvts was just constructed
     // with above (see PresetManager::applyStartupDefault()'s docs).
@@ -275,6 +284,9 @@ void NaveAudioProcessor::reconfigureEngineFromParameters()
     // Order matters: gain mode and min-phase both reload slot content, and
     // alignMode re-derives slot B from whatever slot A ended up as. Setting
     // alignment last means IR B is aligned against the final IR A.
+    // Level model first: it decides how the slots below are scaled.
+    engine.setUnityIrLevel (static_cast<bool> (apvts.state.getProperty (ParamIDs::unityIrLevelProperty, false)));
+
     engine.setGainMode (choiceIndex (ParamIDs::irGainMode) == 1
                              ? CabConvolutionEngine::GainMode::Loudness
                              : CabConvolutionEngine::GainMode::Energy);

@@ -1,4 +1,5 @@
 #include "CabConvolutionEngine.h"
+#include "IrUnityLevel.h"
 #include "NonFiniteGuard.h"
 #include "IrAlignment.h"
 #include "IrLoudness.h"
@@ -456,6 +457,19 @@ void CabConvolutionEngine::setGainMode (GainMode newMode)
     applySlotB();
 }
 
+void CabConvolutionEngine::setUnityIrLevel (bool shouldUseUnityLevel)
+{
+    const std::lock_guard<std::recursive_mutex> lock (messageThreadMutex);
+
+    if (shouldUseUnityLevel == unityIrLevel)
+        return;
+
+    unityIrLevel = shouldUseUnityLevel;
+
+    applySlotA();
+    applySlotB();
+}
+
 void CabConvolutionEngine::setIrAMinPhase (bool shouldApply)
 {
     const std::lock_guard<std::recursive_mutex> lock (messageThreadMutex);
@@ -537,6 +551,8 @@ juce::AudioBuffer<float> CabConvolutionEngine::prepareSlotForLoading (const juce
 
     if (gainMode == GainMode::Loudness)
         processed = IrLoudness::applyLoudnessNormalisation (processed, rawSampleRate);
+    else if (unityIrLevel)
+        processed.applyGain (IrUnityLevel::computeUnityGain (processed, rawSampleRate));
 
     return processed;
 }
@@ -553,9 +569,15 @@ void CabConvolutionEngine::loadIntoConvolver (StagedIrLoad& destination,
     // reference above, so JUCE must be told not to renormalise - doing both
     // would simply undo the perceptual weighting and leave plain energy
     // matching, i.e. Energy mode with extra steps.
-    const auto normalise = gainMode == GainMode::Loudness
+    const auto unityEnergy = gainMode == GainMode::Energy && unityIrLevel;
+    const auto normalise = (gainMode == GainMode::Loudness || unityEnergy)
                                 ? juce::dsp::Convolution::Normalise::no
                                 : juce::dsp::Convolution::Normalise::yes;
+
+    // Unity level: the buffer is scaled for unity gain at its own rate. With
+    // Normalise::no JUCE resamples it and multiplies by irRate / hostRate
+    // itself (juce_Convolution.cpp, makeEngine()), so the level carries over to
+    // any host rate without further work here.
 
     stageIrLoad (destination, std::move (buffer), bufferSampleRate, isStereo, normalise);
 }
@@ -657,7 +679,7 @@ void CabConvolutionEngine::applySlotA()
 
     updateFlushLengths();
 
-    morphEngine.setImpulseResponse (0, processed, lastIrARawSampleRate, gainMode == GainMode::Energy);
+    morphEngine.setImpulseResponse (0, processed, lastIrARawSampleRate, gainMode == GainMode::Energy && ! unityIrLevel);
 
     loadIntoConvolver (stagedIrLoadA, std::move (processed), lastIrARawSampleRate);
 
@@ -691,7 +713,7 @@ void CabConvolutionEngine::applySlotB()
 
     updateFlushLengths();
 
-    morphEngine.setImpulseResponse (1, aligned, lastIrBRawSampleRate, gainMode == GainMode::Energy);
+    morphEngine.setImpulseResponse (1, aligned, lastIrBRawSampleRate, gainMode == GainMode::Energy && ! unityIrLevel);
 
     loadIntoConvolver (stagedIrLoadB, std::move (aligned), lastIrBRawSampleRate);
 

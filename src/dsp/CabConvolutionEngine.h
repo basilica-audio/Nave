@@ -358,6 +358,12 @@ public:
     // both slots.
     void setGainMode (GainMode newMode);
 
+    // Unity level matching for Energy mode (see IrUnityLevel.h). Off, Energy
+    // mode is JUCE's Normalise::yes exactly as in v0.5.0; on, every IR is
+    // scaled so a pink-weighted guitar signal keeps its level, at any host
+    // sample rate. Loudness mode is unaffected. Reloads both slots.
+    void setUnityIrLevel (bool shouldUseUnityLevel);
+
     // Per-slot minimum-phase transform. Never destructive: the raw IR is
     // retained, so switching back restores the original exactly.
     void setIrAMinPhase (bool shouldApply);
@@ -788,6 +794,7 @@ private:
     // Message-thread configuration.
     IrAlignment::Mode alignMode = IrAlignment::Mode::Precise;
     GainMode gainMode = GainMode::Energy;
+    bool unityIrLevel = false;
     bool irAMinPhaseEnabled = false;
     bool irBMinPhaseEnabled = false;
 
