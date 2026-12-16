@@ -30,9 +30,11 @@ namespace basilica::ir
     void IrContentIndex::clearCache()
     {
         digestCache.clear();
+        hashedFileCount = 0;
     }
 
-    juce::File IrContentIndex::findByContentHash (const juce::String& contentHash)
+    juce::File IrContentIndex::findByContentHash (const juce::String& contentHash,
+                                                juce::int64 expectedSizeInBytes)
     {
         const auto wanted = contentHash.trim().toLowerCase();
 
@@ -45,6 +47,10 @@ namespace basilica::ir
             {
                 const auto path = candidate.getFullPathName();
                 const auto size = candidate.getSize();
+
+                if (expectedSizeInBytes >= 0 && size != expectedSizeInBytes)
+                    continue; // cannot hold the wanted bytes; do not read it
+
                 const auto modified = candidate.getLastModificationTime().toMilliseconds();
 
                 auto cached = digestCache.find (path);
@@ -53,6 +59,7 @@ namespace basilica::ir
                     || cached->second.sizeInBytes != size
                     || cached->second.modificationTimeMs != modified)
                 {
+                    ++hashedFileCount;
                     const auto hash = presets::contentHashOfFile (candidate);
 
                     if (hash.isEmpty())

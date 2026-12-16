@@ -54,7 +54,17 @@ namespace basilica::ir
         //
         // An empty or malformed `contentHash` always yields a miss without
         // touching the file system.
-        juce::File findByContentHash (const juce::String& contentHash);
+        //
+        // `expectedSizeInBytes`, when known (>= 0), restricts hashing to
+        // files of exactly that size: equal bytes imply equal size, so a
+        // file of another size cannot match and is never read. Bundled
+        // cabinets have a known size; a user IR does not (pass -1).
+        juce::File findByContentHash (const juce::String& contentHash,
+                                      juce::int64 expectedSizeInBytes = -1);
+
+        // Number of files hashed since construction or the last
+        // clearCache(). Test hook for the size prefilter.
+        int getHashedFileCount() const noexcept { return hashedFileCount; }
 
         // Drops every cached digest. Only needed when files may have been
         // rewritten without their size or modification time changing (a
@@ -75,5 +85,6 @@ namespace basilica::ir
         // per IR file the user owns) and never on a hot path.
         std::map<juce::String, CachedDigest> digestCache;
         std::vector<juce::File> roots;
+        int hashedFileCount = 0;
     };
 }
