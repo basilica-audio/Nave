@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Knobs show short, unit-aware value popups and hover tooltips. Not sound-changing.
 - **Impulse responses load at unity level, at any sample rate** (Energy gain mode). JUCE's
   normalisation scaled every IR to a fixed energy, so loading a cabinet cost 9-13 dB and the same
   IR played about 3 dB louder per octave of session rate. New and reset instances now scale each IR

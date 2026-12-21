@@ -133,6 +133,7 @@ NaveAudioProcessorEditor::NaveAudioProcessorEditor (NaveAudioProcessor& processo
     addAndMakeVisible (presetBar);
 
     scaleButton.setComponentID ("scaleButton");
+    scaleButton.setTooltip ("Window scale: 100, 150 or 200 %");
     scaleButton.onClick = [this] { cycleScale(); };
     addAndMakeVisible (scaleButton);
 
@@ -267,6 +268,32 @@ juce::Image NaveAudioProcessorEditor::spriteImageFor (const juce::String& sprite
     return knobSprite;
 }
 
+juce::String nave::formatKnobValue (double value, const juce::String& unit)
+{
+    if (unit == "Hz")
+        return value < 999.5 ? juce::String (juce::roundToInt (value)) + " Hz"
+                             : juce::String (value / 1000.0, 2) + " kHz";
+
+    if (unit == "%")
+        return juce::String (juce::roundToInt (value)) + " %";
+
+    if (unit == "dB")
+        return (value >= 0.05 ? "+" : "") + juce::String (std::abs (value) < 0.05 ? 0.0 : value, 1) + " dB";
+
+    return juce::String (value, 2);
+}
+
+juce::String nave::knobTooltip (const juce::String& parameterId)
+{
+    if (parameterId == ParamIDs::loCut)       return "Low cut after the cabinet; 20 Hz is off";
+    if (parameterId == ParamIDs::hiCut)       return "High cut after the cabinet; 20 kHz is off";
+    if (parameterId == ParamIDs::irBlend)     return "Blend from IR A (0 %) to IR B (100 %)";
+    if (parameterId == ParamIDs::micDistance) return "Simulated mic distance from the cabinet; 0 % is off";
+    if (parameterId == ParamIDs::mix)         return "Dry to cabinet balance";
+    if (parameterId == ParamIDs::level)       return "Output level";
+    return {};
+}
+
 void NaveAudioProcessorEditor::buildControlsFromManifest()
 {
     for (const auto& entry : manifest.controls)
@@ -320,10 +347,9 @@ void NaveAudioProcessorEditor::buildControlsFromManifest()
 
         knob.slider->textFromValueFunction = [parameter] (double v)
         {
-            auto text = parameter->getText (parameter->convertTo0to1 ((float) v), 0);
-            const auto label = parameter->getLabel();
-            return label.isNotEmpty() ? text + " " + label : text;
+            return nave::formatKnobValue (v, parameter->getLabel());
         };
+        knob.slider->setTooltip (nave::knobTooltip (entry.id));
         knob.slider->updateText();
 
         knobs.push_back (std::move (knob));

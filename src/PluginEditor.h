@@ -29,6 +29,12 @@ namespace nave
     // lives in PluginEditor.cpp, which is one of the two translation units
     // permitted to include BinaryData.h (see CMakeLists.txt).
     const std::vector<basilica::ir::FactoryIrAsset>& factoryIrAssets();
+
+    // Text for a knob's value popup, by parameter unit ("Hz", "%", "dB").
+    juce::String formatKnobValue (double value, const juce::String& unit);
+
+    // One-line hover help for a knob's parameter id; empty when unknown.
+    juce::String knobTooltip (const juce::String& parameterId);
 }
 
 // Wave-3 COMPOSITIONAL photoreal editor (campaign 2026-08, supersedes the
@@ -139,6 +145,8 @@ private:
     IrSlotId irBrowserTargetSlot = IrSlotId::A;
 
     juce::Label presetIrNoticeLabel;
+
+    juce::TooltipWindow tooltipWindow { this, 600 };
 
     basilica::gui::PlateTypography typography;
 
