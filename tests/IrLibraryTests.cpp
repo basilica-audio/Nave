@@ -213,3 +213,33 @@ TEST_CASE ("The IR library folder property round-trips through the processor sta
     CHECK (restored.apvts.state.getProperty (ParamIDs::irLibraryFolderProperty).toString()
            == dir.root.getFullPathName());
 }
+
+TEST_CASE ("Destroying a scanner does not wait for a hung file system", "[ir-library][thread]")
+{
+    auto release = std::make_shared<juce::WaitableEvent> (true);
+    auto entered = std::make_shared<juce::WaitableEvent> (true);
+    std::atomic<bool> delivered { false };
+
+    juce::uint32 elapsed = 0;
+
+    {
+        IrLibraryScanner scanner ([release, entered] (const juce::File&, const std::function<bool()>&)
+        {
+            entered->signal();
+            release->wait (20000); // a blocking call that ignores the abort flag
+            return juce::Array<juce::File>();
+        });
+        scanner.onScanFinished = [&delivered] (auto, auto, int) { delivered = true; };
+        scanner.startScan (juce::File::getSpecialLocation (juce::File::tempDirectory));
+        REQUIRE (entered->wait (5000));
+
+        elapsed = juce::Time::getMillisecondCounter();
+    }
+
+    elapsed = juce::Time::getMillisecondCounter() - elapsed;
+    release->signal();
+    juce::Thread::sleep (100);
+
+    CHECK (elapsed < 2000u);
+    CHECK_FALSE (delivered.load());
+}
