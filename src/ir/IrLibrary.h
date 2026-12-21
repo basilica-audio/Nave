@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <memory>
+#include <vector>
 #include <juce_core/juce_core.h>
 
 #include <atomic>
@@ -92,17 +95,39 @@ namespace basilica::ir
     //
     // Call startScan() from one thread at a time (in practice: the message
     // thread). Set onScanFinished before the first startScan() call.
-    class IrLibraryScanner final : private juce::Thread
+    class IrLibraryScanner final
     {
     public:
-        IrLibraryScanner() : juce::Thread ("Nave IR library scan") {}
+        using ScanFunction = std::function<juce::Array<juce::File> (const juce::File&,
+                                                                    const std::function<bool()>& shouldAbort)>;
 
-        ~IrLibraryScanner() override
+        // `scanFunction` exists so a test can stand in for a file system that
+        // hangs; production uses IrLibrary::scan().
+        explicit IrLibraryScanner (ScanFunction scanFunction = {})
+            : worker (std::make_unique<Worker> (std::move (scanFunction))) {}
+
+        // Never stalls the caller (the message thread, closing the editor) on a
+        // hung network share. The scan polls its abort flag per directory entry
+        // and normally exits at once. If one file-system call does not return
+        // within the short grace period, the worker is parked instead of
+        // force-killed, and joined by a later scanner's destruction or at
+        // library unload.
+        ~IrLibraryScanner()
         {
-            // Generous timeout, then hard-kill as a last resort - the scan
-            // polls threadShouldExit() every directory entry, so in practice
-            // it exits within one file-system call.
-            stopThread (5000);
+            worker->setCallback ({});
+            worker->signalThreadShouldExit();
+            worker->notify();
+
+            auto& parked = parkedWorkers();
+            const juce::ScopedLock scopedLock (parked.lock);
+
+            auto& list = parked.workers;
+            list.erase (std::remove_if (list.begin(), list.end(),
+                                        [] (const auto& w) { return ! w->isThreadRunning(); }),
+                        list.end());
+
+            if (! worker->waitForThreadToExit (closeGraceMs))
+                list.push_back (std::move (worker));
         }
 
         // Called ON THE SCANNER THREAD when a scan completes and is still
@@ -111,7 +136,7 @@ namespace basilica::ir
         // Component::SafePointer, see IrBrowserPanel.cpp) and should
         // re-check `generation` against latestGeneration() after the hop,
         // in case yet another scan was requested while the message was in
-        // flight.
+        // flight. Never called once the destructor has started.
         std::function<void (juce::Array<juce::File> files,
                             juce::File scannedRoot,
                             int generation)> onScanFinished;
@@ -120,65 +145,110 @@ namespace basilica::ir
         // flight, and returns this request's generation stamp.
         int startScan (const juce::File& rootToScan)
         {
-            {
-                const juce::ScopedLock scopedLock (requestLock);
-                requestedRoot = rootToScan;
-            }
-
-            const auto generation = ++requestedGeneration;
-
-            // Safe to call repeatedly - juce::Thread::startThread() is a
-            // no-op when the thread is already running, and notify() sets
-            // the internal event even when run() is not currently in
-            // wait(), so a request can never be missed between the two.
-            startThread();
-            notify();
-
-            return generation;
+            worker->setCallback (onScanFinished);
+            return worker->request (rootToScan);
         }
 
         // The most recently requested scan's generation stamp.
-        int latestGeneration() const noexcept { return requestedGeneration.load(); }
+        int latestGeneration() const noexcept { return worker->requestedGeneration.load(); }
 
     private:
-        void run() override
-        {
-            while (! threadShouldExit())
-            {
-                wait (-1);
+        static constexpr int closeGraceMs = 200;
 
-                // Inner loop: if a new request lands mid-scan, discard and
-                // rescan immediately instead of bouncing through wait().
+        using Callback = std::function<void (juce::Array<juce::File>, juce::File, int)>;
+
+        struct Worker final : juce::Thread
+        {
+            explicit Worker (ScanFunction f)
+                : juce::Thread ("Nave IR library scan"), scanFunction (std::move (f)) {}
+
+            ~Worker() override { stopThread (5000); }
+
+            void setCallback (Callback newCallback)
+            {
+                const juce::ScopedLock scopedLock (callbackLock);
+                callback = std::move (newCallback);
+            }
+
+            int request (const juce::File& rootToScan)
+            {
+                {
+                    const juce::ScopedLock scopedLock (requestLock);
+                    requestedRoot = rootToScan;
+                }
+
+                const auto generation = ++requestedGeneration;
+
+                // Safe to call repeatedly - juce::Thread::startThread() is a
+                // no-op when the thread is already running, and notify() sets
+                // the internal event even when run() is not currently in
+                // wait(), so a request can never be missed between the two.
+                startThread();
+                notify();
+
+                return generation;
+            }
+
+            void run() override
+            {
                 while (! threadShouldExit())
                 {
-                    const auto generation = requestedGeneration.load();
+                    wait (-1);
 
-                    juce::File root;
+                    // Inner loop: if a new request lands mid-scan, discard and
+                    // rescan immediately instead of bouncing through wait().
+                    while (! threadShouldExit())
                     {
-                        const juce::ScopedLock scopedLock (requestLock);
-                        root = requestedRoot;
+                        const auto generation = requestedGeneration.load();
+
+                        juce::File root;
+                        {
+                            const juce::ScopedLock scopedLock (requestLock);
+                            root = requestedRoot;
+                        }
+
+                        const std::function<bool()> shouldAbort = [this] { return threadShouldExit(); };
+
+                        auto files = scanFunction != nullptr
+                                         ? scanFunction (root, shouldAbort)
+                                         : IrLibrary::scan (root, IrLibrary::defaultMaxFiles, shouldAbort);
+
+                        if (threadShouldExit())
+                            return;
+
+                        if (generation != requestedGeneration.load())
+                            continue; // superseded mid-scan - walk the newest root instead
+
+                        const juce::ScopedLock scopedLock (callbackLock);
+
+                        if (callback != nullptr)
+                            callback (std::move (files), root, generation);
+
+                        break;
                     }
-
-                    auto files = IrLibrary::scan (root, IrLibrary::defaultMaxFiles,
-                                                  [this] { return threadShouldExit(); });
-
-                    if (threadShouldExit())
-                        return;
-
-                    if (generation != requestedGeneration.load())
-                        continue; // superseded mid-scan - walk the newest root instead
-
-                    if (onScanFinished != nullptr)
-                        onScanFinished (std::move (files), root, generation);
-
-                    break;
                 }
             }
+
+            const ScanFunction scanFunction;
+            juce::CriticalSection requestLock, callbackLock;
+            juce::File requestedRoot; // guarded by requestLock
+            Callback callback;        // guarded by callbackLock
+            std::atomic<int> requestedGeneration { 0 };
+        };
+
+        struct ParkedWorkers
+        {
+            juce::CriticalSection lock;
+            std::vector<std::unique_ptr<Worker>> workers;
+        };
+
+        static ParkedWorkers& parkedWorkers()
+        {
+            static ParkedWorkers parked;
+            return parked;
         }
 
-        juce::CriticalSection requestLock;
-        juce::File requestedRoot; // guarded by requestLock
-        std::atomic<int> requestedGeneration { 0 };
+        std::unique_ptr<Worker> worker;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrLibraryScanner)
     };
