@@ -233,3 +233,16 @@ TEST_CASE ("Editor base size derives from the plate geometry", "[gui][layout]")
     CHECK (editor.getHeight() == baseEditorHeight);
     CHECK (editor.layoutManifest().isValid());
 }
+
+TEST_CASE ("Knob popups are short, unit-aware and every knob has a tooltip", "[gui][tooltips]")
+{
+    CHECK (nave::formatKnobValue (120.4, "Hz").toStdString() == "120 Hz");
+    CHECK (nave::formatKnobValue (6000.0, "Hz").toStdString() == "6.00 kHz");
+    CHECK (nave::formatKnobValue (33.3, "%").toStdString() == "33 %");
+    CHECK (nave::formatKnobValue (1.54, "dB").toStdString() == "+1.5 dB");
+    CHECK (nave::formatKnobValue (-0.01, "dB").toStdString() == "0.0 dB");
+
+    const auto manifest = parseManifest();
+    for (const auto* knob : manifest.ofKind ("knob"))
+        CHECK (nave::knobTooltip (knob->id).isNotEmpty());
+}
