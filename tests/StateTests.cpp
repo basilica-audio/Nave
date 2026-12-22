@@ -189,3 +189,27 @@ TEST_CASE ("State round-trip with no IR loaded keeps the IR path empty", "[state
 
     CHECK (processor.getCurrentIrFilePath().isEmpty());
 }
+
+// NAVE-10: hostile or foreign host chunks must neither crash nor move parameters.
+TEST_CASE ("setStateInformation ignores empty, garbage and foreign chunks", "[state]")
+{
+    NaveAudioProcessor processor;
+    auto* level = processor.apvts.getParameter (ParamIDs::level);
+    REQUIRE (level != nullptr);
+    level->setValueNotifyingHost (0.3f);
+    const auto before = level->getValue();
+
+    processor.setStateInformation (nullptr, 0);
+
+    const char garbage[] = "not a juce state chunk at all";
+    processor.setStateInformation (garbage, 0);
+    processor.setStateInformation (garbage, static_cast<int> (sizeof (garbage)));
+
+    juce::XmlElement foreign ("SomeOtherPlugin");
+    foreign.setAttribute ("level", 1.0);
+    juce::MemoryBlock block;
+    juce::AudioProcessor::copyXmlToBinary (foreign, block);
+    processor.setStateInformation (block.getData(), static_cast<int> (block.getSize()));
+
+    CHECK (level->getValue() == before);
+}

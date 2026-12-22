@@ -310,3 +310,66 @@ TEST_CASE ("process() performs no audio-thread allocations in Crossfade mode",
     CAPTURE (allocations);
     CHECK (allocations == 0);
 }
+
+//==============================================================================
+// NAVE-10: switching slope and blend mode mid-stream must not allocate either.
+TEST_CASE ("process() performs no allocations across slope and blend mode switches",
+           "[dsp][allocation-guard]")
+{
+    CabConvolutionEngine engine;
+    engine.setLoCutHz (120.0f);
+    engine.setHiCutHz (6000.0f);
+    engine.setBlendProportion (0.5f);
+
+    juce::dsp::ProcessSpec spec { testSampleRate, testBlockSize, 2 };
+
+    juce::AudioBuffer<float> ir (1, 256);
+    ir.clear();
+    ir.setSample (0, 0, 1.0f);
+    ir.setSample (0, 40, -0.3f);
+    engine.setImpulseResponse (ir, testSampleRate);
+    engine.setImpulseResponseB (ir, testSampleRate);
+    engine.prepare (spec);
+
+    juce::AudioBuffer<float> buffer (2, testBlockSize);
+
+    const auto run = [&] (int blockIndex)
+    {
+        TestHelpers::fillWithSine (buffer, testSampleRate, 440.0, 0.5f,
+                                    static_cast<juce::int64> (blockIndex) * testBlockSize);
+        juce::dsp::AudioBlock<float> block (buffer);
+        engine.process (block);
+    };
+
+    // Warm up both blend modes so lazy one-time work happens outside the guard.
+    for (int i = 0; i < 40; ++i)
+    {
+        engine.setBlendMode (i < 20 ? CabConvolutionEngine::BlendMode::Morph
+                                    : CabConvolutionEngine::BlendMode::Crossfade);
+        run (i);
+    }
+
+    int allocations = 0;
+
+    {
+        ScopedAllocationGuard guard;
+
+        for (int i = 0; i < 64; ++i)
+        {
+            const bool second = (i / 8) % 2 == 1;
+            const auto slope = second ? CabConvolutionEngine::Slope::TwentyFourDbPerOctave
+                                      : CabConvolutionEngine::Slope::TwelveDbPerOctave;
+            engine.setLoCutSlope (slope);
+            engine.setHiCutSlope (slope);
+            engine.setBlendMode (second ? CabConvolutionEngine::BlendMode::Morph
+                                        : CabConvolutionEngine::BlendMode::Crossfade);
+            run (40 + i);
+        }
+
+        allocations = guard.count();
+    }
+
+    CAPTURE (allocations);
+    CHECK (allocations == 0);
+    CHECK (TestHelpers::allSamplesFinite (buffer));
+}
