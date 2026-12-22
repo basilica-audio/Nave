@@ -211,6 +211,8 @@ NaveAudioProcessor::NaveAudioProcessor()
     // The factory "Default" preset references the bundled 4x12 cone, so a
     // fresh instance sounds like a cabinet instead of a passthrough. The
     // reference resolves from the embedded copy; nothing needs installing.
+    reconfigurePoller.startTimerHz (30);
+
     applyingStartupPreset = true;
     presetManager.applyStartupDefault();
     applyingStartupPreset = false;
@@ -225,14 +227,29 @@ NaveAudioProcessor::~NaveAudioProcessor()
                              ParamIDs::irAMinPhase, ParamIDs::irBMinPhase })
         apvts.removeParameterListener (id, this);
 
+    reconfigurePoller.stopTimer();
     cancelPendingUpdate();
+}
+
+void NaveAudioProcessor::pollReconfigureRequest()
+{
+    if (reconfigureRequested.exchange (false, std::memory_order_acq_rel))
+        triggerAsyncUpdate();
 }
 
 void NaveAudioProcessor::parameterChanged (const juce::String&, float)
 {
-    // Real-time safe and coalescing: several parameters changing in one block
-    // produce a single reconfiguration on the message thread.
-    triggerAsyncUpdate();
+    // This listener fires on whichever thread set the value, which for host
+    // automation is the audio thread. juce::AsyncUpdater::triggerAsyncUpdate()
+    // may allocate/lock (see juce_AsyncUpdater.h), so it is only called when
+    // we are already on the message thread. Any other thread just raises an
+    // atomic flag that the message-thread poller (see ReconfigurePoller)
+    // turns into the same coalesced reconfiguration.
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr
+        && juce::MessageManager::getInstanceWithoutCreating()->isThisTheMessageThread())
+        triggerAsyncUpdate();
+    else
+        reconfigureRequested.store (true, std::memory_order_release);
 }
 
 void NaveAudioProcessor::handleAsyncUpdate()
@@ -667,7 +684,13 @@ NaveAudioProcessor::resolveIrReference (const juce::String& contentHash, const j
     // pointing at, and the user's own copy is the right answer there: it is
     // the one they can see in the browser, replace, move or audition, and
     // preferring the invisible one would make "Install Library" pointless.
-    if (const auto fromLibrary = irContentIndex.findByContentHash (wanted); fromLibrary.existsAsFile())
+    if (const auto fromLibrary = irContentIndex.findByContentHash (
+            wanted,
+            [&wanted]() -> juce::int64
+            {
+                const auto* asset = bundledIrSource().findByContentHash (wanted);
+                return asset != nullptr ? static_cast<juce::int64> (asset->dataSize) : -1;
+            }()); fromLibrary.existsAsFile())
         return { IrReferenceSource::library, fromLibrary };
 
     if (const auto materialised = bundledIrSource().materialiseByContentHash (wanted, getBundledIrCacheDirectory());
